@@ -82,7 +82,7 @@ const TRAEFIK_LUMA_HOSTS = Object.freeze([
 const LUMA_SERVICE_NAMES = Object.freeze([
   'account', 'ai-bus', 'center', 'center-iroh-bridge', 'connectivity', 'contacts', 'edge',
   'feature-flags', 'grafana', 'keycloak', 'notable-events', 'postgres', 'prometheus',
-  'provisioning', 'searxng', 'spotify-adapter', 'traefik',
+  'provisioning', 'searxng', 'spotify-adapter', 'traefik', 'youtube-proof',
 ]);
 
 function lumaServiceHost(host) {
@@ -94,7 +94,7 @@ function lumaServiceHost(host) {
 // external network under one of these keys would replace Luma's definition.
 const LUMA_NETWORK_KEYS = Object.freeze([
   'cosmos-internal', 'loopback-publish', 'pin-control', 'provider-egress', 'public-edge',
-  'search-egress', 'search-service',
+  'search-egress', 'search-service', 'youtube-proof',
 ]);
 
 function safeYaml(value) {

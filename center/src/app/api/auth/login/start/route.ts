@@ -7,8 +7,8 @@ import {
   newState,
   originFromHeaders,
   pkceChallenge,
-  safeInternalPath,
 } from "@/server/auth";
+import { safeInternalPath } from "@/lib/internalPath";
 
 export const runtime = "nodejs";
 

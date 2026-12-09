@@ -152,6 +152,7 @@ services:
     networks: !override
       cosmos-internal: {}
       pin-control: {}
+      youtube-proof: {}
       provider-egress:
         gw_priority: 1
     depends_on:
@@ -161,6 +162,10 @@ services:
       feature-flags: { condition: service_healthy }
       notable-events: { condition: service_healthy }
       keycloak: { condition: service_healthy }
+
+  youtube-proof:
+    labels:
+      <<: *production-labels
 
   postgres:
     image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
@@ -454,6 +459,8 @@ networks: !override
     internal: true
   search-egress: {}
   pin-control:
+    internal: true
+  youtube-proof:
     internal: true
   loopback-publish:
     driver_opts:

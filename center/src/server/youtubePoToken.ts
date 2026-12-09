@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { buildURL, getHeaders } from "bgutils-js/utils";
 
@@ -134,10 +135,17 @@ export async function readYoutubeIntegrityResponse(response: Response, signal?: 
   }
 }
 
+/** The proof worker's line protocol, wherever the worker runs. */
+type ProofChannel = {
+  write(line: string, done: (error?: Error | null) => void): void;
+  close(): void;
+};
+
 type ProofWorker = {
-  child: ChildProcess;
+  channel: ProofChannel;
   fetch: typeof fetch;
   expiresAt: number;
+  lifetime?: ReturnType<typeof setTimeout>;
   request?: {
     id: number;
     signal: AbortSignal;
@@ -152,31 +160,92 @@ let nextRequest = 0;
 
 function closeWorker(worker: ProofWorker, error: unknown): void {
   if (cachedWorker === worker) cachedWorker = null;
+  if (worker.lifetime) {
+    clearTimeout(worker.lifetime);
+    worker.lifetime = undefined;
+  }
   const request = worker.request;
   worker.request = undefined;
-  worker.child.kill("SIGKILL");
+  worker.channel.close();
   request?.reject(error);
+}
+
+type ProofChannelEvents = {
+  data(chunk: string): void;
+  exit(): void;
+  unavailable(): void;
+  inputFailed(): void;
+};
+
+/**
+ * INFERRED Luma isolation. The worker evaluates JavaScript that came through
+ * the Pin's egress in JSDOM, which is not a security sandbox, so a deployment
+ * runs it in the `youtube-proof` container (`LUMA_YOUTUBE_PROOF_ADDRESS`,
+ * `runtime/youtube-proof-host.mjs`), away from Center's secrets and networks.
+ * Only a development checkout without that container runs it as a child
+ * process; production refuses to.
+ */
+function openProofChannel(events: ProofChannelEvents): ProofChannel {
+  const address = process.env.LUMA_YOUTUBE_PROOF_ADDRESS?.trim();
+  if (address) {
+    const separator = address.lastIndexOf(":");
+    const rawHost = separator > 0 ? address.slice(0, separator) : "";
+    const host = rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
+    const port = Number(address.slice(separator + 1));
+    if (!host || !Number.isInteger(port) || port <= 0 || port > 65535) {
+      throw new Error("YouTube proof evaluator address is invalid");
+    }
+    let connected = false;
+    const socket = connect({ host, port });
+    socket.setEncoding("utf8");
+    socket.unref();
+    socket.on("connect", () => { connected = true; });
+    socket.on("data", (chunk: string) => events.data(chunk));
+    socket.on("error", () => (connected ? events.inputFailed() : events.unavailable()));
+    socket.on("close", () => events.exit());
+    return {
+      write: (line, done) => { socket.write(line, done); },
+      close: () => { socket.destroy(); },
+    };
+  }
+  if (process.env.LUMA_ENVIRONMENT === "production") {
+    throw new Error("YouTube proof evaluator is not configured");
+  }
+  const child = spawn(process.execPath, ["--no-env-file", join(process.cwd(), "runtime", "youtube-proof-worker.mjs")], {
+    env: { NODE_ENV: "production", DO_NOT_TRACK: "1" },
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  child.unref();
+  child.stdout!.setEncoding("utf8");
+  child.stdout!.on("data", (chunk: string) => events.data(chunk));
+  child.stdin!.on("error", () => events.inputFailed());
+  child.on("exit", () => events.exit());
+  child.on("error", () => events.unavailable());
+  return {
+    write: (line, done) => { child.stdin!.write(line, done); },
+    close: () => { child.kill("SIGKILL"); },
+  };
 }
 
 function proofWorker(fetchImpl: typeof fetch): ProofWorker {
   if (cachedWorker && cachedWorker.fetch === fetchImpl && cachedWorker.expiresAt > Date.now()) return cachedWorker;
   if (cachedWorker) closeWorker(cachedWorker, new Error("YouTube proof session expired"));
-  const child = spawn(process.execPath, ["--no-env-file", join(process.cwd(), "runtime", "youtube-proof-worker.mjs")], {
-    env: { NODE_ENV: "production", DO_NOT_TRACK: "1" },
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  const worker: ProofWorker = { child, fetch: fetchImpl, expiresAt: Date.now() + MAX_WORKER_LIFETIME_MS };
+  const failed = (message: string) => () => closeWorker(worker, new Error(message));
+  const worker: ProofWorker = {
+    channel: openProofChannel({
+      data: (chunk) => receive(chunk),
+      exit: failed("YouTube proof evaluation failed"),
+      unavailable: failed("YouTube proof evaluator could not start"),
+      inputFailed: failed("YouTube proof evaluator could not receive input"),
+    }),
+    fetch: fetchImpl,
+    expiresAt: Date.now() + MAX_WORKER_LIFETIME_MS,
+  };
   cachedWorker = worker;
-  child.unref();
-  const lifetime = setTimeout(() => {
+  worker.lifetime = setTimeout(() => {
     if (!worker.request) closeWorker(worker, new Error("YouTube proof session expired"));
   }, MAX_WORKER_LIFETIME_MS);
-  lifetime.unref();
-  child.on("exit", () => {
-    clearTimeout(lifetime);
-    closeWorker(worker, new Error("YouTube proof evaluation failed"));
-  });
-  child.on("error", () => closeWorker(worker, new Error("YouTube proof evaluator could not start")));
+  worker.lifetime.unref();
   const handleMessage = (message: unknown) => {
     const request = worker.request;
     if (!request || !message || typeof message !== "object") return;
@@ -223,7 +292,7 @@ function proofWorker(fetchImpl: typeof fetch): ProofWorker {
         body = await readProofResponseBody(response, MAX_CHALLENGE_RESPONSE_BYTES, request.signal);
       }
       request.fetching = false;
-      if (worker.request === request && !request.signal.aborted) child.stdin!.write(JSON.stringify({ type: "fetch-result", id: data.id, bodyBase64: Buffer.from(body).toString("base64") }) + "\n", (error) => {
+      if (worker.request === request && !request.signal.aborted) worker.channel.write(JSON.stringify({ type: "fetch-result", id: data.id, bodyBase64: Buffer.from(body).toString("base64") }) + "\n", (error) => {
         if (error && worker.request === request) closeWorker(worker, new Error("YouTube proof evaluator could not receive input"));
       });
     })().catch((error: unknown) => {
@@ -231,8 +300,8 @@ function proofWorker(fetchImpl: typeof fetch): ProofWorker {
     });
   };
   let output = "";
-  child.stdout!.setEncoding("utf8");
-  child.stdout!.on("data", (chunk: string) => {
+  const receive = (chunk: string) => {
+    if (cachedWorker !== worker) return;
     output += chunk;
     if (Buffer.byteLength(output) > 128 * 1024) {
       closeWorker(worker, new Error("YouTube proof response was oversized"));
@@ -246,8 +315,7 @@ function proofWorker(fetchImpl: typeof fetch): ProofWorker {
       try { handleMessage(JSON.parse(line)); }
       catch { closeWorker(worker, new Error("YouTube proof response was invalid")); }
     }
-  });
-  child.stdin!.on("error", () => closeWorker(worker, new Error("YouTube proof evaluator could not receive input")));
+  };
   return worker;
 }
 
@@ -270,7 +338,7 @@ export async function youtubeContentProofToken(videoId: string, fetchImpl: typeo
       worker.request = { id, signal, networkRequests: 0, fetching: false, resolve: (token) => finish(() => resolve(token)), reject: (error) => finish(() => reject(error)) };
       signal.addEventListener("abort", onAbort, { once: true });
       try {
-        worker.child.stdin!.write(JSON.stringify({ type: "mint", id, videoId }) + "\n", (error) => {
+        worker.channel.write(JSON.stringify({ type: "mint", id, videoId }) + "\n", (error) => {
           if (error && worker.request?.id === id) closeWorker(worker, new Error("YouTube proof evaluator could not receive input"));
         });
       } catch {

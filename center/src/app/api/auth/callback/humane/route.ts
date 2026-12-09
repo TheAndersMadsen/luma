@@ -5,11 +5,11 @@ import {
   sessionCookieOptions,
   exchangeCode,
   originFromHeaders,
-  safeInternalPath,
   sealTokens,
   setTokenCookies,
   signSession,
 } from "@/server/auth";
+import { safeInternalPath } from "@/lib/internalPath";
 
 export const runtime = "nodejs";
 
