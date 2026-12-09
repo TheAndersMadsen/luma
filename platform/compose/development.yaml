@@ -209,6 +209,21 @@ services:
           path: ./contracts/wire
           target: /app/contracts
 
+  youtube-proof:
+    image: luma/center-development:${LUMA_RELEASE_ID:?set LUMA_RELEASE_ID to the development source id}
+    build:
+      context: .
+      dockerfile: center/Dockerfile
+      additional_contexts:
+        wire_contracts: ./contracts/wire
+      target: development
+    labels:
+      <<: *development-labels
+    restart: "no"
+    user: "1000:1000"
+    tmpfs: !override
+      - /tmp:size=16m,mode=1777,uid=1000,gid=1000
+
   keycloak:
     labels:
       <<: *development-labels

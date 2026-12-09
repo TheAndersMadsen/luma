@@ -234,6 +234,7 @@ services:
       COSMOS_OPERATOR_EMAILS: ${COSMOS_OPERATOR_EMAILS:-}
       AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:-}
       LUMA_MUSIC_GATEWAY_ORIGIN: ${LUMA_MUSIC_GATEWAY_ORIGIN:-${LUMA_PUBLIC_ORIGIN:-http://127.0.0.1:4000}}
+      LUMA_YOUTUBE_PROOF_ADDRESS: youtube-proof:18082
       TIDAL_CLIENT_ID: ${TIDAL_CLIENT_ID:-}
       TIDAL_CLIENT_SECRET: ${TIDAL_CLIENT_SECRET:-}
       TIDAL_SCOPES: ${TIDAL_SCOPES:-}
@@ -261,6 +262,7 @@ services:
     networks:
       - cosmos-internal
       - wearer-edge
+      - youtube-proof
     cap_drop:
       - ALL
     security_opt:
@@ -286,6 +288,48 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 5
+
+  # Evaluates YouTube's attestation JavaScript for Center, which receives it
+  # through the Pin's egress and cannot authenticate it. The same image as
+  # Center with none of its environment, volumes, or networks: the only peer on
+  # its network is Center.
+  youtube-proof:
+    image: ${LUMA_CENTER_IMAGE:-ghcr.io/theandersmadsen/luma/center:${LUMA_RELEASE_ID:?set LUMA_RELEASE_ID to the immutable release id}}
+    user: "1000:1001"
+    working_dir: /app/center
+    command: [bun, --no-env-file, runtime/youtube-proof-host.mjs]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,uid=1000,gid=1001
+    networks:
+      - youtube-proof
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    labels:
+      <<: *luma-labels
+      dk.andersmadsen.luma.component: youtube-proof
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - --no-env-file
+        - -e
+        - require('node:net').connect(18082,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
   keycloak:
     image: ${LUMA_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.0@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858}
@@ -331,6 +375,11 @@ networks:
       <<: *luma-labels
   wearer-edge:
     driver: bridge
+    labels:
+      <<: *luma-labels
+  youtube-proof:
+    driver: bridge
+    internal: true
     labels:
       <<: *luma-labels
   identity-edge:

@@ -117,8 +117,10 @@ read-only-sandboxed Codex thread containing:
 - the selected model, reasoning effort, and Standard/Fast service tier;
 - low-detail images for a camera request or photo understanding.
 
-Luma sets approval to `never`, network access to restricted in the external
-sandbox, and requires a small JSON answer shape. It deletes each ephemeral
+Luma sets approval to `never`, runs each turn in Codex's read-only sandbox
+without network access, and requires a small JSON answer shape. The Codex
+process inherits none of Cosmos's environment, and Luma abandons a turn in
+which Codex tries to run a command, change a file, or call a tool of its own. It deletes each ephemeral
 thread after consuming the answer. If a Pin turn is abandoned, Luma interrupts
 the Codex turn and deletes the thread rather than letting subscription work
 continue in the background.

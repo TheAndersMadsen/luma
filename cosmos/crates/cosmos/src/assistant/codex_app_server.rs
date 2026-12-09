@@ -216,6 +216,35 @@ impl Drop for ActiveTurn {
     }
 }
 
+/// The only variables the Codex child inherits from Cosmos.
+const CHILD_ENVIRONMENT: &[&str] = &[
+    "PATH",
+    "TZ",
+    "LANG",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "no_proxy",
+];
+
+/// Thread items that act on the machine Codex runs on. Luma asks Codex for one
+/// JSON answer and runs every tool itself, so a turn that produces one of these
+/// was steered off its task and is abandoned.
+const LOCAL_ACTION_ITEMS: &[&str] = &[
+    "commandExecution",
+    "fileChange",
+    "mcpToolCall",
+    "dynamicToolCall",
+    "collabAgentToolCall",
+    "subAgentActivity",
+    "imageView",
+    "imageGeneration",
+];
+
 impl CodexClient {
     fn configured() -> Self {
         let state = std::env::var("COSMOS_STATE_DIR")
@@ -253,7 +282,18 @@ impl CodexClient {
         }
         std::fs::create_dir_all(&self.home).map_err(|_| CodexError::Start)?;
         std::fs::create_dir_all(&self.workspace).map_err(|_| CodexError::Start)?;
-        let mut child = Command::new(&self.binary)
+        let mut command = Command::new(&self.binary);
+        // Codex is an agent with its own command tools and its prompt carries
+        // untrusted tool output, so it never inherits Cosmos's environment
+        // (admin token, database URL, provider keys): only what it needs to
+        // find its helpers and reach its API.
+        command.env_clear();
+        for name in CHILD_ENVIRONMENT {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        let mut child = command
             .arg("app-server")
             .arg("--listen")
             .arg("stdio://")
@@ -466,7 +506,9 @@ fn turn_start_params(
         "input": items,
         "cwd": cwd,
         "approvalPolicy": "never",
-        "sandboxPolicy": { "type": "externalSandbox", "networkAccess": "restricted" },
+        // Codex's own sandbox: nothing isolates this process from outside, so
+        // a command it runs anyway gets no network and no writes.
+        "sandboxPolicy": { "type": "readOnly", "networkAccess": false },
         "model": model,
         "outputSchema": output_schema
     });
@@ -531,11 +573,23 @@ pub async fn complete_with_images(
         .to_owned();
     let mut active_turn = ActiveTurn::new(connection.clone(), thread_id.clone(), turn_id.clone());
 
-    let result = tokio::time::timeout(TURN_TIMEOUT, async {
+    let output = tokio::time::timeout(TURN_TIMEOUT, async {
         let mut final_text = None;
         loop {
             let event = events.recv().await.map_err(|_| CodexError::Protocol)?;
             let method = event.get("method").and_then(Value::as_str);
+            if matches!(method, Some("item/started" | "item/completed"))
+                && event.pointer("/params/threadId").and_then(Value::as_str)
+                    == Some(thread_id.as_str())
+                && event
+                    .pointer("/params/item/type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|kind| LOCAL_ACTION_ITEMS.contains(&kind))
+            {
+                // Returning early drops `active_turn` without disarming it, so
+                // Drop interrupts the turn and deletes the thread.
+                return Err(CodexError::Protocol);
+            }
             if method == Some("item/completed")
                 && event.pointer("/params/threadId").and_then(Value::as_str)
                     == Some(thread_id.as_str())
@@ -560,7 +614,7 @@ pub async fn complete_with_images(
         }
     })
     .await
-    .map_err(|_| CodexError::Timeout)?;
+    .map_err(|_| CodexError::Timeout)??;
 
     // Each LLM step carries its complete transcript, so its Codex thread has no
     // durable product value. Delete it after extracting the final message.
@@ -569,7 +623,7 @@ pub async fn complete_with_images(
             .request("thread/delete", json!({ "threadId": thread_id }))
             .await;
     }
-    result
+    Ok(output)
 }
 
 fn string_field(value: &Value, name: &str) -> Result<String, CodexError> {

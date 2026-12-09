@@ -412,7 +412,10 @@ test("production Compose is an image-only portable appliance with opt-in service
     "notable-events",
     "postgres",
     "traefik",
+    "youtube-proof",
   ]);
+  assert.deepEqual(Object.keys(core.services["youtube-proof"].networks), ["youtube-proof"]);
+  assert.equal(core.networks["youtube-proof"].internal, true);
   for (const [name, service] of Object.entries(core.services)) {
     assert.equal(service.build, undefined, name + " must run an image, never a source build");
     assert.ok(service.image, name + " must define an image");
@@ -609,8 +612,12 @@ test("development identity profile controls Keycloak and OIDC wiring", (context)
     KEYCLOAK_BASE_URL: "https://ignored.invalid",
     KEYCLOAK_REALM: "ignored",
   });
-  assert.equal(Object.keys(disabled.services).length, 8);
+  assert.equal(Object.keys(disabled.services).length, 9);
   assert.equal(disabled.services.keycloak, undefined);
+  assert.equal(
+    disabled.services["youtube-proof"].image,
+    "luma/center-development:identity-contract-test",
+  );
   assert.equal(disabled.services.center.environment.KEYCLOAK_BASE_URL, "");
   assert.equal(disabled.services.center.environment.KEYCLOAK_REALM, "humane");
   assert.equal(disabled.services.center.environment.LUMA_ENVIRONMENT, "development");
@@ -639,7 +646,7 @@ test("development identity profile controls Keycloak and OIDC wiring", (context)
     KEYCLOAK_BASE_URL: "https://ignored.invalid",
     KEYCLOAK_REALM: "ignored",
   });
-  assert.equal(Object.keys(enabled.services).length, 9);
+  assert.equal(Object.keys(enabled.services).length, 10);
   assert.deepEqual(enabled.services.keycloak.profiles, ["identity"]);
   assert.equal(enabled.services.keycloak.ports[0].host_ip, "127.0.0.1");
   assert.equal(enabled.services.center.environment.KEYCLOAK_BASE_URL, "http://keycloak:8080");

@@ -673,19 +673,6 @@ export function originFromHeaders(h: Headers): string | null {
 }
 
 /**
- * Sanitise a post-login `next` target to a same-origin path, defeating open
- * redirects. `startsWith('/')` alone is not enough, a protocol-relative
- * `//evil.com` (or the backslash variant `/\evil.com`) also starts with '/' and
- * the WHATWG URL parser resolves it to an external origin. Anything that is not
- * a plain internal path collapses to "/".
- */
-export function safeInternalPath(next: string | null | undefined): string {
-  if (!next || !next.startsWith("/")) return "/";
-  if (next.startsWith("//") || next.startsWith("/\\")) return "/";
-  return next;
-}
-
-/**
  * Faithful scope set from the recovered authorization request was:
  *   openid email profile partner-services contacts dispatcher settings
  *   account-service capture ai-bus feedback feature-flags privacy

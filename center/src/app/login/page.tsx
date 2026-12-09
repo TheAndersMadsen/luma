@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import { safeInternalPath } from "@/lib/internalPath";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { HumaneLogo } from "@/icons";
@@ -20,11 +21,7 @@ function LoginForm() {
   const params = useSearchParams();
   // Same-origin only, reject protocol-relative (`//host`) / scheme redirects so
   // the post-login navigation can't be steered off-site (open-redirect guard).
-  const rawNext = params.get("next") || "/";
-  const next =
-    rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\")
-      ? rawNext
-      : "/";
+  const next = safeInternalPath(params.get("next"));
   const error = params.get("error");
 
 

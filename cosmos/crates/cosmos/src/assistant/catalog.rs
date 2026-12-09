@@ -1262,8 +1262,8 @@ fn abbreviate(value: &Value) -> String {
 /// belongs here, before the action is emitted, where it can be turned into an
 /// observation the model corrects itself from.
 ///
-/// Keys the contract does not declare are left alone: `device_booleans` are
-/// added by [`with_device_defaults`] and are not model-facing fields.
+/// Keys the contract does not declare are not checked here:
+/// [`with_device_defaults`] drops them and sets the `device_booleans` itself.
 fn contract_violations(
     recovered: &DeviceAction,
     object: &serde_json::Map<String, Value>,
@@ -1802,8 +1802,16 @@ pub fn respond_input_from_arguments(arguments: &str) -> Option<String> {
 ///
 /// The model never sees these slots (they are excluded from `schema_for`), so
 /// the server supplies them. `false` is the correct default in every case: not
-/// triggered from the touchpad, no auto-send, no storage clear. An argument the
-/// model already set is left alone.
+/// triggered from the touchpad, no auto-send, no storage clear. The server's
+/// value always wins: stock `Schema.resolve` reads a DEVICE_ONLY slot from the
+/// action's input JSON like any other, and
+/// `ComposeMessageActionHandler.trySendMessage` sends without the wearer's
+/// "send it?" step when `EnableAutoSend` is true, so a value the model set
+/// (possibly on the word of text it read) must never reach the Pin. For the
+/// same reason every key the model-facing contract does not declare is dropped
+/// (INFERRED Luma policy; the recovered table does not list the DEVICE_ONLY
+/// string slots such as `ImageLink`, so an allow-list is the only way to keep
+/// them server-owned).
 ///
 /// This is also where a required slot the model near-missed is folded back onto
 /// its canonical key (`{"request": …}` → `{"Request": …}`), and where a value the
@@ -1814,23 +1822,30 @@ pub fn with_device_defaults(action: &str, arguments: &str) -> String {
     let Some(recovered) = catalog_generated::find(action) else {
         return arguments.to_owned();
     };
-    let has_required_slots = required_slots_for(action).next().is_some();
-    if recovered.device_booleans.is_empty() && recovered.fields.is_empty() && !has_required_slots {
-        return arguments.to_owned();
-    }
     let mut value: Value = serde_json::from_str(arguments)
         .ok()
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
     if let Some(object) = value.as_object_mut() {
-        for slot in recovered.device_booleans {
-            object.entry(*slot).or_insert(Value::Bool(false));
-        }
         canonicalize_field_keys(recovered, object);
         canonicalize_required_slots(action, object);
         coerce_to_contract(recovered, object);
+        object.retain(|key, _| model_may_set(action, recovered, key));
+        for slot in recovered.device_booleans {
+            object.insert((*slot).to_owned(), Value::Bool(false));
+        }
     }
     value.to_string()
+}
+
+/// Whether `key` is a slot the model is allowed to fill for `action`: a declared
+/// model-facing field, a required slot, or a [`MODEL_FILLED_DEVICE_SLOTS`] entry.
+fn model_may_set(action: &str, recovered: &DeviceAction, key: &str) -> bool {
+    recovered.fields.iter().any(|field| field.name == key)
+        || required_slots_for(action).any(|rule| rule.slot == key)
+        || MODEL_FILLED_DEVICE_SLOTS
+            .iter()
+            .any(|(owner, slot, _)| *owner == action && *slot == key)
 }
 
 /// Move a slot onto the contract's exact key spelling.

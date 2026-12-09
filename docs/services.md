@@ -506,10 +506,13 @@ deadline. Only the player script and its small string inputs go into it. It
 receives no account credentials or host API objects. This is Luma's own
 behaviour, not stock.
 
-YouTube's content-proof interpreter runs in a separate process with a
-20-second deadline, which includes its public requests through the Pin.
-Cancelling ends that process and frees the next request. It inherits no account
-credentials. Its browser emulation uses JSDOM, which is not a security sandbox.
+YouTube's content-proof interpreter runs in its own container, `youtube-proof`,
+with a 20-second deadline, which includes its public requests through the Pin.
+Cancelling ends its process and frees the next request. Its browser emulation
+uses JSDOM, which is not a security sandbox, and the script it runs arrives
+through the Pin, so the container has none of Center's environment, volumes, or
+networks: it shares one internal network with Center and reaches nothing else.
+Center refuses to run the interpreter itself in production.
 The minter can be reused for up to five minutes, but each proof is tied to the
 requested video. These are Luma's own limits.
 
