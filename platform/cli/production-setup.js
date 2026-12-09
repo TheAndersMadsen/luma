@@ -1428,6 +1428,13 @@ function setupProduction(args, runtime = {}) {
       '(luma-operator-VERSION/, README "Get Luma"), not a source checkout: only a release is bound to one exact Pin archive',
     );
   }
+  // Validate owner Traefik extras before any write so an invalid extra file
+  // fails cleanly without advancing LUMA_RELEASE_ID (which would otherwise
+  // trigger an unnecessary rollback in `luma update production --auto`).
+  const extraProblems = validateTraefikExtra({ ...before, LUMA_PUBLIC_DOMAIN: options.domain });
+  if (extraProblems.length) {
+    throw new Error(`production artifacts are not ready:\n- ${extraProblems.join('\n- ')}`);
+  }
   // The DuckDNS record is the one remote side effect, made once after every
   // local check passed and before anything is written. The token comes from
   // stdin (hidden at a terminal, piped otherwise) and is used, not kept.
