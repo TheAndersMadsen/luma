@@ -1,6 +1,6 @@
 import { FoodView } from "./FoodView";
 
-export const metadata = { title: "Humane Center" };
+export const metadata = { title: "Food & nutrition" };
 
 /**
  * Food & nutrition. The Pin's food experience tells the wearer to add goals

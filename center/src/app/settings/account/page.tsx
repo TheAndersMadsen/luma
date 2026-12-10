@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-export const metadata = { title: "Humane Center" };
+export const metadata = { title: "Account" };
 
 /**
  * Bare `/settings/account`, nothing in the nav links here (the group links go

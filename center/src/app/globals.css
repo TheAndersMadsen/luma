@@ -132,8 +132,8 @@
 
 @media (min-width: 1072px) {
   :root {
-    --toolbarHeight: 148px;
-    --gap-size: 24px;
+    --toolbarHeight: 104px;
+    --gap-size: 20px;
   }
 }
 
@@ -141,6 +141,10 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html {
+  color-scheme: dark;
 }
 
 html,

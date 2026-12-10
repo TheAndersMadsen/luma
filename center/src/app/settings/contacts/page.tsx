@@ -1,7 +1,7 @@
 import settings from "../settings.module.css";
 import { ContactsView } from "./ContactsView";
 
-export const metadata = { title: "Humane Center" };
+export const metadata = { title: "Contacts" };
 
 export default function ContactsPage() {
   return (

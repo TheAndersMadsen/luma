@@ -2,7 +2,7 @@ import { Shell } from "@/components/Shell";
 import styles from "@/components/views.module.css";
 import { CaptureDetailBody } from "../CaptureDetail";
 
-export const metadata = { title: "Humane Center" };
+export const metadata = { title: "Capture" };
 
 /**
  * Capture detail, the FULL-PAGE fallback (deep link / refresh). The soft-nav
