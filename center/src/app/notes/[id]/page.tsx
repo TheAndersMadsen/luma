@@ -16,7 +16,7 @@ import { useNote } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import notes from "../notes.module.css";
 
 /** What the note write routes answer (see api/capture/note/noteWriteResponse.ts). */
@@ -145,6 +145,20 @@ export default function NoteDetailPage({ params }: { params: Promise<{ id: strin
       setBusy(false);
     }
   }
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!draft) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [draft !== null]);
 
   /**
    * Delete → confirm, then DELETE this note for real.

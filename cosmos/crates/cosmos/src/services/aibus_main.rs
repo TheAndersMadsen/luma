@@ -2100,6 +2100,10 @@ impl AiBusService for AiBusMain {
         // into a canned local experience rather than going silent.
         let entitlement = self.entitlement_for(&request);
         let mut tools = self.tool_context(&request);
+        let web_history = request
+            .extensions()
+            .get::<crate::assistant::engine::WebChatHistory>()
+            .map(|history| history.0.clone());
         // Drive the ReAct engine (recreated from cosmos's serverside logic) and
         // stream the transcript + final answer as it is produced.
         let req = request.into_inner();
@@ -2108,7 +2112,7 @@ impl AiBusService for AiBusMain {
         tools.location = req.location.as_ref().map(|l| (l.latitude, l.longitude));
         let engine = self.engine.for_request(entitlement, tools);
         let (tx, rx) = tokio::sync::mpsc::channel(16);
-        tokio::spawn(async move { engine.run(req, tx).await });
+        tokio::spawn(async move { engine.run_with_web_history(req, tx, web_history).await });
         Ok(Response::new(Box::pin(
             tokio_stream::wrappers::ReceiverStream::new(rx),
         )))

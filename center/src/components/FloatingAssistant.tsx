@@ -29,6 +29,8 @@ export function useFloatingAssistant() {
 export function AssistantProvider({ enabled, children }: { enabled: boolean; children: React.ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [hasTurns, setHasTurns] = useState(false);
+  const [resetNonce, setResetNonce] = useState(0);
   const openerRef = useRef<HTMLElement | null>(null);
 
   const closeAssistant = useCallback(() => {
@@ -51,21 +53,31 @@ export function AssistantProvider({ enabled, children }: { enabled: boolean; chi
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, [pathname]);
 
+  const blockedSurface =
+    pathname === "/login" || pathname === "/wifi" || pathname.startsWith("/humane.center/share/");
+
   // Never contain a wearer assistant onto a public or unauthenticated surface.
   useEffect(() => {
-    if (pathname === "/login" || pathname === "/wifi" || pathname.startsWith("/humane.center/share/")) {
+    if (blockedSurface) {
       setOpen(false);
     }
-  }, [pathname]);
+  }, [blockedSurface]);
 
+  // Global Cmd/Ctrl+J shortcut to open or close Ai Mic from any signed-in view,
+  // plus Escape when open.
   useEffect(() => {
-    if (!open) return;
+    if (!enabled || blockedSurface) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeAssistant();
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "j") {
+        event.preventDefault();
+        setOpen((current) => !current);
+        return;
+      }
+      if (open && event.key === "Escape") closeAssistant();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [closeAssistant, open]);
+  }, [blockedSurface, closeAssistant, enabled, open]);
 
   return (
     <AssistantContext.Provider value={{ open: enabled && open, openAssistant, closeAssistant }}>
@@ -90,7 +102,19 @@ export function AssistantProvider({ enabled, children }: { enabled: boolean; chi
               </span>
             </div>
             <div className={styles.headerActions}>
-              <AssistantStatusChip className={styles.status} />
+              {hasTurns ? (
+                <button
+                  type="button"
+                  className={styles.clear}
+                  onClick={() => setResetNonce((n) => n + 1)}
+                  aria-label="New chat"
+                  title="Start a new chat"
+                >
+                  Clear
+                </button>
+              ) : (
+                <AssistantStatusChip className={styles.status} />
+              )}
               <button type="button" className={styles.close} onClick={closeAssistant} aria-label="Close Ai Mic">
                 <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>
                   <path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -99,7 +123,7 @@ export function AssistantProvider({ enabled, children }: { enabled: boolean; chi
             </div>
           </header>
           <div className={styles.chat}>
-            <AiMicChat active={open} />
+            <AiMicChat active={open} resetNonce={resetNonce} onHasTurnsChange={setHasTurns} />
           </div>
         </section>
       ) : null}

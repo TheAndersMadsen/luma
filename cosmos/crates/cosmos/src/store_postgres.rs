@@ -1233,7 +1233,10 @@ impl Store for PostgresStore {
         // `unwrap_or(false)` here used to turn a database outage into "no such
         // capture", which the device reads as a settled delete.
         let affected = sqlx::query(
-            "UPDATE cosmos_memory SET deleted_seconds = $3, deleted_nanos = $4 \
+            "UPDATE cosmos_memory \
+             SET deleted_seconds = $3, deleted_nanos = $4, \
+                 thumbnails = '\\x'::bytea, bursts = '\\x'::bytea, \
+                 encrypted_location = NULL, photo_metadatas = NULL \
              WHERE principal = $1 AND (uuid = $2 OR numeric_id::text = $2) \
              AND deleted_seconds IS NULL",
         )

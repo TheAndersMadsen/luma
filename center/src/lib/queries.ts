@@ -90,9 +90,9 @@ export function useDashboard(initialData?: DashboardQueryData) {
     queryKey: ["memories-dashboard"],
     queryFn: () => fetchJson("/api/capture/memories", dashboardBodySchema),
     initialData,
-    refetchInterval: 5000,
-    staleTime: 1000,
-    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+    staleTime: 5_000,
+    refetchOnWindowFocus: "always",
   });
 }
 
@@ -153,9 +153,9 @@ export function useNotes({ page: pageNumber = 0, size, query = "", initialData }
     // long as the tab existed, to update a view nobody was looking at;
     // `refetchOnWindowFocus: "always"` already makes it current the instant it
     // is looked at again.
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: "always",
-    staleTime: 1000,
+    staleTime: 5_000,
   });
 }
 
@@ -266,9 +266,9 @@ export function useMyDataOverview(initialData?: MyDataOverviewQueryData) {
         `/api/notable-events/mydata/overview?todayStart=${encodeURIComponent(localMidnightIso())}`, z.array(myDataOverviewEntrySchema),
       ),
     initialData,
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: "always",
-    staleTime: 1000,
+    staleTime: 5_000,
   });
 }
 
@@ -303,9 +303,9 @@ export function useMyData<K extends keyof DomainRecord>(domain: K, { enabled = t
       };
     },
     getNextPageParam: (lastPage) => (lastPage.last ? undefined : lastPage.page + 1),
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: "always",
-    staleTime: 1000,
+    staleTime: 5_000,
   });
 }
 

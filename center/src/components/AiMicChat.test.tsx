@@ -5,6 +5,7 @@ import { AiMicChat } from "./AiMicChat";
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: { assistant: true, speech: true, model: "synthetic", tools: [] } }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn(async () => undefined) }),
 }));
 
 // Synthetic streamed answer and deferred speech HTTP boundary. No provider/audio device.

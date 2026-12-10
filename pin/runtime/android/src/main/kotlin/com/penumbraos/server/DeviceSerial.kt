@@ -11,14 +11,27 @@ import java.util.Locale
 internal object DeviceSerial {
     private const val ENVIRONMENT_VARIABLE = "LUMA_DEVICE_SERIAL"
 
-    fun read(): String? = resolve(
-        { name ->
-            Class.forName("android.os.SystemProperties")
-                .getMethod("get", String::class.java)
-                .invoke(null, name) as? String ?: ""
-        },
-        { Build.getSerial() },
-    )
+    // Hardware serial numbers are immutable for the lifetime of the device.
+    // Caching the first resolved value avoids repeating SELinux-denied
+    // `serialno_prop` probes on every periodic DeviceStatusReporter tick.
+    @Volatile
+    private var cachedSerial: String? = null
+
+    fun read(): String? {
+        cachedSerial?.let { return it }
+        val resolved = resolve(
+            { name ->
+                Class.forName("android.os.SystemProperties")
+                    .getMethod("get", String::class.java)
+                    .invoke(null, name) as? String ?: ""
+            },
+            { Build.getSerial() },
+        )
+        if (resolved != null) {
+            cachedSerial = resolved
+        }
+        return resolved
+    }
 
     internal fun resolve(property: (String) -> String, framework: () -> String): String? {
         for (name in listOf("ro.serialno", "ro.boot.serialno")) {

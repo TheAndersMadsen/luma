@@ -26,9 +26,23 @@ pub(super) async fn demo_status(State(state): State<HttpState>) -> Json<DemoStat
     })
 }
 
+const MAX_WEB_HISTORY_TURNS: usize = 16;
+const MAX_WEB_HISTORY_TURN_BYTES: usize = 4096;
+
+#[derive(Deserialize)]
+pub(super) struct DemoHistoryTurn {
+    role: String,
+    text: String,
+}
+
 #[derive(Deserialize)]
 pub(super) struct DemoTextRequest {
     text: String,
+    /// Optional prior turns from Center's Ai Mic drawer so follow-up questions
+    /// retain context. Bounded and sanitized to user/assistant text only; never
+    /// used when `simulate_unlocked_pin` is set.
+    #[serde(default)]
+    history: Vec<DemoHistoryTurn>,
     /// Evaluate the stock request shape an unlocked Pin sends without
     /// dispatching any returned device action. The trace endpoints use this
     /// for release acceptance. Chat and speech keep their normal demo shape.
@@ -39,6 +53,28 @@ pub(super) struct DemoTextRequest {
     /// and the production evaluator can inspect the grounded follow-up turn.
     #[serde(default)]
     simulate_location: bool,
+}
+
+fn sanitize_web_history(turns: Vec<DemoHistoryTurn>) -> Vec<crate::assistant::llm::ChatMessage> {
+    let start = turns.len().saturating_sub(MAX_WEB_HISTORY_TURNS);
+    turns[start..]
+        .iter()
+        .filter_map(|turn| {
+            let trimmed = turn.text.trim();
+            if trimmed.is_empty() || trimmed.len() > MAX_WEB_HISTORY_TURN_BYTES {
+                return None;
+            }
+            match turn.role.as_str() {
+                "you" | "user" => {
+                    Some(crate::assistant::llm::ChatMessage::user(trimmed.to_owned()))
+                }
+                "cosmos" | "assistant" => Some(crate::assistant::llm::ChatMessage::assistant(
+                    trimmed.to_owned(),
+                )),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// A `/demo-api/trace` turn. Only the operator's trace takes a conversation:
@@ -696,6 +732,14 @@ pub(super) async fn demo_trace_stream(
                 .then(cosmos_protocol::aibus::SynapseDeviceContext::default),
             ..Default::default()
         });
+        if !payload.simulate_unlocked_pin {
+            let history = sanitize_web_history(payload.history);
+            if !history.is_empty() {
+                request
+                    .extensions_mut()
+                    .insert(crate::assistant::engine::WebChatHistory(history));
+            }
+        }
         request.extensions_mut().insert(principal);
         demo.assistant
             .understand(request)

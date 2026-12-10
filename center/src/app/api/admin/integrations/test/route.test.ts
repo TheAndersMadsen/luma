@@ -95,14 +95,14 @@ describe("POST /api/admin/integrations/test", () => {
     expect(await response.json()).toEqual({ error: "Cosmos is unreachable." });
   });
 
-  it("passes Cosmos's OS3 step failure through with its status, words and type", async () => {
+  it("maps a Cosmos JSON 502 provider failure to 422 so CDNs/proxies never replace the diagnostic sentence", async () => {
     seams.fetch.mockResolvedValue(
       Response.json({ error: OS3_EXPIRED }, { status: 502 }),
     );
 
     const response = await testService();
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(422);
     expect(response.headers.get("content-type")?.split(";")[0]).toBe("application/json");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.json()).toEqual({ error: OS3_EXPIRED });
@@ -117,14 +117,32 @@ describe("POST /api/admin/integrations/test", () => {
     expect(JSON.parse(init.body)).toEqual({ target: "os3" });
   });
 
-  it.each([
-    [409, "OS3 is not configured. Turn on Use OS3, paste a session cookie, and save."],
-    [503, "OS3 is answering another question. Try again in a moment."],
-    [504, "OS3 did not respond in time. Try again in a moment."],
-  ])("keeps a Cosmos %i and its sentence", async (status, error) => {
-    seams.fetch.mockResolvedValue(Response.json({ error }, { status }));
+  it("keeps a Cosmos 409 conflict status and maps 503/504 JSON provider failures to 422", async () => {
+    seams.fetch.mockResolvedValueOnce(
+      Response.json({ error: "OS3 is not configured. Turn on Use OS3, paste a session cookie, and save." }, { status: 409 }),
+    );
+    const conflict = await testService();
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toEqual({
+      error: "OS3 is not configured. Turn on Use OS3, paste a session cookie, and save.",
+    });
+
+    for (const [upstreamStatus, error] of [
+      [503, "OS3 is answering another question. Try again in a moment."],
+      [504, "OS3 did not respond in time. Try again in a moment."],
+    ] as const) {
+      seams.fetch.mockResolvedValueOnce(Response.json({ error }, { status: upstreamStatus }));
+      const response = await testService();
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({ error });
+    }
+  });
+
+  it("preserves a non-JSON 502 when an intermediate proxy fails before Cosmos", async () => {
+    seams.fetch.mockResolvedValue(
+      new Response("Bad Gateway", { status: 502, headers: { "content-type": "text/plain" } }),
+    );
     const response = await testService();
-    expect(response.status).toBe(status);
-    expect(await response.json()).toEqual({ error });
+    expect(response.status).toBe(502);
   });
 });
