@@ -11,6 +11,7 @@ pub(super) struct IntegrationsView {
     speech: SpeechIntegrationView,
     food: FoodIntegrationView,
     os3: Os3IntegrationView,
+    muse: MuseIntegrationView,
 }
 
 #[derive(Serialize)]
@@ -131,6 +132,53 @@ impl Os3IntegrationView {
     }
 }
 
+#[derive(Serialize)]
+struct MuseIntegrationView {
+    enabled: bool,
+    configured: bool,
+    pairing_configured: bool,
+    sdk_token_configured: bool,
+    node_id: Option<String>,
+    status: &'static str,
+    muse_name: Option<String>,
+    checked_at_ms: Option<u64>,
+    last_used_at_ms: Option<u64>,
+}
+
+impl MuseIntegrationView {
+    pub(super) fn new(
+        config: &crate::integrations::MuseConfig,
+        status: crate::integrations::MuseStatus,
+    ) -> Self {
+        use crate::integrations::MuseState;
+        let configured = config.configured();
+        let state = configured.then_some(status.state);
+        Self {
+            enabled: config.enabled,
+            configured,
+            pairing_configured: config.pairing.is_some(),
+            sdk_token_configured: config.sdk_token.is_some(),
+            node_id: config.pairing.as_ref().map(|p| p.node_id.clone()),
+            status: match state {
+                None => "not_configured",
+                Some(MuseState::Untested) => "untested",
+                Some(MuseState::Connected) => "connected",
+                Some(MuseState::PairingExpired) => "pairing_expired",
+                Some(MuseState::NoVm) => "no_vm",
+                Some(MuseState::SocketRefused) => "socket_refused",
+                Some(MuseState::Unavailable) => "unavailable",
+                Some(MuseState::Dropped) => "dropped",
+                Some(MuseState::TimedOut) => "timed_out",
+            },
+            muse_name: status
+                .muse_name
+                .filter(|_| state == Some(MuseState::Connected)),
+            checked_at_ms: status.checked_at_ms,
+            last_used_at_ms: status.last_used_at_ms,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum IntegrationTestTarget {
@@ -144,6 +192,7 @@ pub(super) enum IntegrationTestTarget {
     Speech,
     OpenFoodFacts,
     Os3,
+    Muse,
 }
 
 impl IntegrationTestTarget {
@@ -161,6 +210,7 @@ impl IntegrationTestTarget {
             }
             Self::OpenFoodFacts => config.food.configured(),
             Self::Os3 => config.os3.configured(),
+            Self::Muse => config.muse.configured(),
         }
     }
 
@@ -177,6 +227,7 @@ impl IntegrationTestTarget {
             Self::OpenFoodFacts => "Open Food Facts sign-in succeeded.",
             // When OS3 names the agent, the test says "Connected to OS3 as …".
             Self::Os3 => "Connected to OS3.",
+            Self::Muse => "Connected to Muse.",
         }
     }
 }
@@ -337,6 +388,7 @@ fn weather_integration_result_is_renderable(
 pub(super) async fn integrations_view(
     config: crate::integrations::IntegrationsConfig,
     os3_status: crate::integrations::Os3Status,
+    muse_status: crate::integrations::MuseStatus,
 ) -> IntegrationsView {
     let codex =
         if config.assistant.provider == crate::integrations::AssistantProvider::CodexSubscription {
@@ -415,6 +467,7 @@ pub(super) async fn integrations_view(
             password_configured: config.food.open_food_facts_password.is_some(),
         },
         os3: Os3IntegrationView::new(&config.os3, os3_status),
+        muse: MuseIntegrationView::new(&config.muse, muse_status),
     }
 }
 
@@ -427,6 +480,7 @@ pub(super) async fn admin_integrations(
         integrations_view(
             state.integrations.snapshot(),
             state.integrations.os3_status(),
+            state.integrations.muse_status(),
         )
         .await,
     ))
@@ -451,7 +505,12 @@ pub(super) async fn update_integrations(
             ),
         })?;
     Ok(Json(
-        integrations_view(config, state.integrations.os3_status()).await,
+        integrations_view(
+            config,
+            state.integrations.os3_status(),
+            state.integrations.muse_status(),
+        )
+        .await,
     ))
 }
 
@@ -532,6 +591,18 @@ pub(super) async fn test_integration(
         // say whom OS3 connected as, or exactly what the owner does next. The
         // probe bounds itself inside Center's wait.
         IntegrationTestTarget::Os3 => return os3_integration_test(message).await,
+        IntegrationTestTarget::Muse => {
+            let outcome = crate::backends::muse::test_connection(&config.muse).await;
+            return if outcome.ok {
+                let message = match outcome.muse_name {
+                    Some(name) => format!("Connected to Muse as {name}."),
+                    None => outcome.detail.to_owned(),
+                };
+                Ok(Json(IntegrationTestView { ok: true, message }))
+            } else {
+                Err(demo_error(StatusCode::BAD_GATEWAY, outcome.detail))
+            };
+        }
     };
     match tokio::time::timeout(std::time::Duration::from_secs(30), test).await {
         Ok(true) => Ok(Json(IntegrationTestView {

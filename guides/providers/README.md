@@ -31,6 +31,7 @@ Everything below is optional. Add it when you want the feature.
 | Public-track playback and saves | [YouTube Music](youtube-music.md) |
 | TIDAL search and approved playback | [TIDAL](tidal.md) |
 | Work delegated to your other devices | [Rabbit OS3](rabbit-os3.md) |
+| Personal agent and smart-home gadgets | [Meta Muse](meta-muse.md) |
 
 Provider pages and prices change. Each guide says when its provider details
 were checked and links to the provider's own documentation. Luma's field names

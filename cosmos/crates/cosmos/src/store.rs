@@ -963,6 +963,9 @@ pub enum AccountBlobKind {
     /// session ID and the work OS3 had not finished), sealed
     /// (`backends::os3::ConversationStore`).
     Os3Conversation,
+    /// Luma-owned: the account's Muse conversation between questions (its
+    /// retained `session_id`), sealed (`backends::muse::ConversationStore`).
+    MuseConversation,
     /// The account's own Settings → Features choices, applied over the flags
     /// `FeatureFlagsService.GetFlags` serves that account's Pins
     /// (`flag_overrides`).
@@ -991,6 +994,7 @@ impl AccountBlobKind {
             Self::MusicProviderAccounts => "music_provider_accounts",
             Self::DeviceBlocks => "device_blocks",
             Self::Os3Conversation => "os3_conversation",
+            Self::MuseConversation => "muse_conversation",
             Self::FeatureFlagOverrides => "feature_flag_overrides",
         }
     }

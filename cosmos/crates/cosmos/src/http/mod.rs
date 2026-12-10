@@ -697,6 +697,10 @@ fn tool_status() -> Vec<ToolStatus> {
             let (live, needs) = crate::backends::os3::readiness(&crate::integrations::active());
             (crate::assistant::catalog::OS3_TOOL, live, needs)
         },
+        {
+            let (live, needs) = crate::backends::muse::readiness(&crate::integrations::active());
+            (crate::assistant::catalog::MUSE_TOOL, live, needs)
+        },
     ]
     .into_iter()
     .map(|(name, live, needs)| ToolStatus { name, live, needs })
@@ -1533,9 +1537,15 @@ mod admin_gate_tests {
             ..Default::default()
         };
 
-        let value =
-            serde_json::to_value(integrations_view(config.clone(), connected.clone()).await)
-                .unwrap();
+        let value = serde_json::to_value(
+            integrations_view(
+                config.clone(),
+                connected.clone(),
+                crate::integrations::MuseStatus::default(),
+            )
+            .await,
+        )
+        .unwrap();
         assert_eq!(value["os3"]["session_cookie_configured"], true);
         assert_eq!(value["os3"]["enabled"], false);
         assert_eq!(value["os3"]["configured"], false);
@@ -1617,5 +1627,30 @@ mod admin_gate_tests {
     }
 }
 
+#[cfg(test)]
+pub(super) fn router_for_tests_with_integrations(
+    integrations: Arc<crate::integrations::IntegrationStore>,
+) -> Router {
+    let store: crate::store::SharedStore = Arc::new(crate::store::MemoryStore::default());
+    let keys: crate::keydirectory::SharedKeyDirectory =
+        Arc::new(crate::keydirectory::KeyDirectory::in_memory());
+    let state = HttpState {
+        readiness: Readiness::default(),
+        demo: Some(DemoBackend::new(store.clone(), keys)),
+        store: Some(store),
+        integrations,
+        uploads: None,
+    };
+    Router::new()
+        .route(
+            "/demo-api/admin/integrations",
+            get(admin_integrations).put(update_integrations),
+        )
+        .route("/demo-api/admin/integrations/test", post(test_integration))
+        .with_state(state)
+}
+
+#[cfg(test)]
+mod muse_tests;
 #[cfg(test)]
 mod os3_tests;

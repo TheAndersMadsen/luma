@@ -501,8 +501,22 @@ impl BidiSession {
             && (super::llm::explicit_os3_request(&utterance)
                 || contextual_intent.is_some()
                 || contextual_os3.is_err());
+        let explicit_muse = !explicit_os3
+            && actions_in_run == 0
+            && tools.iter().any(|tool| tool.name == catalog::MUSE_TOOL)
+            && super::llm::explicit_muse_request(&utterance);
+        let explicit_remote: Option<(&'static str, &'static str)> = if explicit_os3 {
+            Some((catalog::OS3_TOOL, "The wearer explicitly asked OS3"))
+        } else if explicit_muse {
+            Some((catalog::MUSE_TOOL, "The wearer explicitly asked Muse"))
+        } else {
+            None
+        };
         run.set_route(
-            if explicit_os3 || future_weather || tickle_near_miss || deterministic_action.is_some()
+            if explicit_remote.is_some()
+                || future_weather
+                || tickle_near_miss
+                || deterministic_action.is_some()
             {
                 RouteClass::D1
             } else {
@@ -545,11 +559,14 @@ impl BidiSession {
         let mut music_provider_retry_pending = false;
         let mut completed_server_calls = std::collections::HashMap::<String, String>::new();
 
-        // Explicit OS3 delegation is a closed first-step route. It cannot wait
-        // for a model to select or rewrite it, and the bounded OS3 observation
+        // Explicit OS3/Muse delegation is a closed first-step route. It cannot wait
+        // for a model to select or rewrite it, and the bounded observation
         // is already the wearer-safe answer. Race the backend against a new
         // request exactly like every other bidi server-tool step.
-        if !explicit_os3 && !location_allowed && super::engine::automatic_location_request(&req) {
+        if explicit_remote.is_none()
+            && !location_allowed
+            && super::engine::automatic_location_request(&req)
+        {
             run.set_route(RouteClass::D1);
             let flow = self
                 .finish(parent, super::engine::LOCATION_PRIVACY_RESPONSE)
@@ -573,18 +590,18 @@ impl BidiSession {
             run.finish_recorded("answered", &self.tools).await;
             return flow;
         }
-        if explicit_os3 {
+        if let Some((remote_tool, remote_thought)) = explicit_remote {
             let call = ToolCall {
-                name: catalog::OS3_TOOL.to_owned(),
+                name: remote_tool.to_owned(),
                 arguments: "{}".to_owned(),
             };
             let action_id = self.next_id();
-            run.note_tool_call(catalog::OS3_TOOL);
+            run.note_tool_call(remote_tool);
             if self
                 .emit(
                     action_turn(
                         &call,
-                        "The wearer explicitly asked OS3",
+                        remote_thought,
                         parent,
                         action_id.clone(),
                         pb::SynapseSource::Server,
@@ -602,7 +619,7 @@ impl BidiSession {
                 .saturating_duration_since(std::time::Instant::now())
                 .saturating_sub(TERMINAL_RESERVE);
             let work = futures_util::future::join_all(std::iter::once(catalog::execute_tool_with(
-                catalog::OS3_TOOL,
+                remote_tool,
                 "{}",
                 &tool_context,
             )));
@@ -626,7 +643,7 @@ impl BidiSession {
             if self
                 .emit(
                     observation_turn(
-                        catalog::OS3_TOOL,
+                        remote_tool,
                         &observation,
                         action_id,
                         observation_id.clone(),

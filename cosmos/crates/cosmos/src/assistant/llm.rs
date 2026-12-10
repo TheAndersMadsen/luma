@@ -541,6 +541,64 @@ pub(crate) fn explicit_os3_request(utterance: &str) -> bool {
     delegated || addressed || unpunctuated_address || os3_status_follow_up(command)
 }
 
+/// Whether `utterance` is an explicit status check for a retained Muse
+/// conversation ("what did Muse find?", "check on Muse", "is Muse done?").
+pub(crate) fn muse_status_follow_up(utterance: &str) -> bool {
+    let Some(command) = os3_command(utterance) else {
+        return false;
+    };
+    let command = command.as_str();
+    let trimmed = command.trim_end_matches(['?', '.', '!']).trim();
+    matches!(
+        trimmed,
+        "what did muse find"
+            | "what has muse found"
+            | "what did muse say"
+            | "what is muse doing"
+            | "is muse done"
+            | "is muse still working"
+            | "check on muse"
+            | "check muse"
+            | "did muse finish"
+            | "has muse finished"
+            | "any update from muse"
+            | "any update on muse"
+            | "how is muse doing"
+            | "how's muse doing"
+            | "muse status"
+            | "what is muse's status"
+            | "what's the status of muse"
+    )
+}
+
+/// Whether `utterance` explicitly addresses or delegates to Muse (Meta).
+///
+/// Ordinary English uses of the word "muse" ("muse about", "muse on") are
+/// excluded so only explicit delegation or direct address routes to `ask_muse`.
+pub(crate) fn explicit_muse_request(utterance: &str) -> bool {
+    let Some(command) = os3_command(utterance) else {
+        return false;
+    };
+    let command = command.as_str();
+    let delegated = ["ask muse", "tell muse", "have muse"]
+        .iter()
+        .any(|prefix| command == *prefix || command.starts_with(&format!("{prefix} ")))
+        || [
+            "use muse to ",
+            "using muse, ",
+            "using muse to ",
+            "get muse to ",
+        ]
+        .iter()
+        .any(|prefix| command.starts_with(prefix));
+    let addressed = ["muse,", "muse:", "muse -", "muse —"].iter().any(|prefix| {
+        command
+            .strip_prefix(prefix)
+            .is_some_and(|rest| !rest.trim().is_empty())
+    });
+    delegated || addressed || muse_status_follow_up(command)
+}
+
 /// The model's OS3 call, corrected to the one shape delegation may take.
 ///
 /// Which executor serves a request is the model-led loop's semantic decision:
@@ -558,36 +616,39 @@ fn enforce_explicit_os3(
     tools: &[ToolDef],
     mut response: ChatResponse,
 ) -> ChatResponse {
-    if !tools
-        .iter()
-        .any(|tool| tool.name == super::catalog::OS3_TOOL)
-        || current_turn_has_result(messages, super::catalog::OS3_TOOL)
-    {
+    for exclusive in [super::catalog::OS3_TOOL, super::catalog::MUSE_TOOL] {
+        if !tools.iter().any(|tool| tool.name == exclusive)
+            || current_turn_has_result(messages, exclusive)
+        {
+            continue;
+        }
+        let selected = response
+            .tool_call
+            .iter()
+            .chain(response.extra_tool_calls.iter())
+            .any(|call| call.name == exclusive);
+        if !selected {
+            continue;
+        }
+        response.content = None;
+        response.thought.clear();
+        response.tool_call = Some(ToolCall {
+            name: exclusive.to_owned(),
+            arguments: "{}".to_owned(),
+        });
+        response.extra_tool_calls.clear();
+        tracing::info!(
+            tool = exclusive,
+            "remote agent delegation normalized to one exclusive zero-argument call"
+        );
         return response;
     }
-    let selected = response
-        .tool_call
-        .iter()
-        .chain(response.extra_tool_calls.iter())
-        .any(|call| call.name == super::catalog::OS3_TOOL);
-    if !selected {
-        return response;
-    }
-
-    response.content = None;
-    response.thought.clear();
-    response.tool_call = Some(ToolCall {
-        name: super::catalog::OS3_TOOL.to_owned(),
-        arguments: "{}".to_owned(),
-    });
-    response.extra_tool_calls.clear();
-    tracing::info!("OS3 delegation normalized to one exclusive zero-argument call");
     response
 }
 
 /// Once explicit work has its observation, the model answers from it instead
-/// of starting it again. A second search adds latency. A second OS3 delegation
-/// could repeat work on another device.
+/// of starting it again. A second search adds latency. A second OS3/Muse
+/// delegation could repeat work on another device.
 fn tools_after_completed_explicit_work(
     messages: &[ChatMessage],
     tools: &[ToolDef],
@@ -603,9 +664,10 @@ fn tools_after_completed_explicit_work(
             .is_some_and(|message| {
                 super::intents::explicit_nearby_query(&message.content).is_some()
             });
-    // Once this turn holds OS3's observation, delegation is done: OS3 may
-    // only be asked once per request, whatever the wearer called it.
+    // Once this turn holds OS3's or Muse's observation, delegation is done:
+    // each may only be asked once per request, whatever the wearer called it.
     let os3_contacted = has_result(super::catalog::OS3_TOOL);
+    let muse_contacted = has_result(super::catalog::MUSE_TOOL);
 
     tools
         .iter()
@@ -613,6 +675,7 @@ fn tools_after_completed_explicit_work(
             "web_search" | "ask_online" => !web_searched,
             "nearby" => !places_searched,
             super::catalog::OS3_TOOL => !os3_contacted,
+            super::catalog::MUSE_TOOL => !muse_contacted,
             _ => true,
         })
         .cloned()
@@ -680,9 +743,15 @@ fn enforce_explicit_lookup(
     let Some(utterance) = explicit_lookup_utterance(messages) else {
         return response;
     };
-    if ["wikipedia", "web_search", "ask_online", "ask_os3"]
-        .iter()
-        .any(|tool| current_turn_has_result(messages, tool))
+    if [
+        "wikipedia",
+        "web_search",
+        "ask_online",
+        "ask_os3",
+        "ask_muse",
+    ]
+    .iter()
+    .any(|tool| current_turn_has_result(messages, tool))
     {
         return response;
     }
@@ -697,6 +766,7 @@ fn enforce_explicit_lookup(
                     | "web_search"
                     | "ask_online"
                     | "ask_os3"
+                    | "ask_muse"
                     | "wikipedia"
                     | "wolfram"
                     | "recall_memory"
