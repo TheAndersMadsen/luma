@@ -38,7 +38,9 @@ export function SettingsFrame({
         ) : null}
 
         <div role="article" className={styles.article}>
-          <header className={styles.settingsPageHeader}>
+          <header
+            className={`${styles.settingsPageHeader} ${overview ? styles.settingsPageHeaderOverview : ""}`}
+          >
             <div className={styles.settingsPageHeaderLeftButton}>
               <Link href={backHref} aria-label={backLabel} title={backLabel}>
                 <span className={buttons.circularButton}>
