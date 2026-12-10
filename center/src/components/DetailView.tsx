@@ -19,23 +19,31 @@ import { Downvote, ForgetData, Upvote } from "@/icons";
  */
 export function DetailView({ title, children }: { title: string; children: React.ReactNode }) {
   const router = useRouter();
-  const [closing, setClosing] = useState(false);
 
-  function close() {
-    if (closing) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  useEffect(() => {
+    router.prefetch?.("/my-data");
+  }, [router]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement ||
+        active?.getAttribute("contenteditable") === "true"
+      ) {
+        return;
+      }
       router.push("/my-data");
-      return;
     }
-    setClosing(true);
-    window.setTimeout(() => router.push("/my-data"), 180);
-  }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [router]);
 
   return (
-    <main
-      className={`${styles.detailOverlay} ${closing ? styles.detailOverlayClosing : ""}`}
-      data-testid="dialog-background"
-    >
+    <main className={styles.detailOverlay} data-testid="dialog-background">
       <header className={styles.detailHeader}>
         <span aria-hidden />
         <h1 className={styles.detailTitle}>{title}</h1>
@@ -44,8 +52,7 @@ export function DetailView({ title, children }: { title: string; children: React
           aria-label="Close and return to My Data"
           data-testid="top-back-button"
           className={`${buttons.circularButton} ${styles.detailClose}`}
-          onClick={close}
-          disabled={closing}
+          onClick={() => router.push("/my-data")}
         >
           <CloseIcon />
         </button>

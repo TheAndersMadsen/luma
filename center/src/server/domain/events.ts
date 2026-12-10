@@ -94,17 +94,17 @@ function sealedNote(
     : undefined;
 }
 
-async function readPage(
+async function readPage<K extends MyDataListDomain>(
   path: string,
-  domain: MyDataListDomain,
-): Promise<Sourced<SpringPage<DomainRecord[MyDataListDomain]>>> {
+  domain: K,
+): Promise<Sourced<SpringPage<DomainRecord[K]>>> {
   if (!COSMOS_WEBAPI_ENABLED)
     return unconfigured(EMPTY_PAGE, "empty", WEBAPI_UNSET);
   try {
     const page = parseResponse(
       springPageSchema(domainRecordSchemas[domain]),
       await webapiGet(path),
-    );
+    ) as SpringPage<DomainRecord[K]>;
     // A sealed row exists and cannot be opened here. The read itself succeeded.
     return live(page, sealedNote(page));
   } catch (error) {
@@ -113,10 +113,10 @@ async function readPage(
 }
 
 /** One page of a My Data domain, newest first, exactly as Cosmos pages it. */
-export function getMyData(
-  domain: MyDataListDomain,
+export function getMyData<K extends MyDataListDomain>(
+  domain: K,
   request: EventPageRequest = {},
-): Promise<Sourced<SpringPage<DomainRecord[MyDataListDomain]>>> {
+): Promise<Sourced<SpringPage<DomainRecord[K]>>> {
   const params = pageParams(request);
   params.set("domain", domain);
   return readPage(`/notable-events/mydata?${params}`, domain);

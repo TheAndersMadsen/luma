@@ -418,12 +418,6 @@
   overflow-y: auto;
   color: var(--luma-colors-white);
   background: var(--luma-colors-penumbra-200);
-  animation: detailOverlayIn var(--luma-motion-transition) ease-out both;
-}
-
-.detailOverlayClosing {
-  animation: detailOverlayOut var(--luma-motion-transition) ease-in both;
-  pointer-events: none;
 }
 
 .detailHeader {
@@ -460,16 +454,6 @@
   padding: 24px calc(24px + env(safe-area-inset-right))
     calc(64px + env(safe-area-inset-bottom))
     calc(24px + env(safe-area-inset-left));
-}
-
-@keyframes detailOverlayIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes detailOverlayOut {
-  from { opacity: 1; transform: scale(1); }
-  to { opacity: 0; transform: scale(0.992); }
 }
 
 @media (max-width: 640px) {
