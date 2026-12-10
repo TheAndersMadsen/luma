@@ -1,4 +1,5 @@
 import type { DataState } from "./dataSource";
+import { formatLastSeen } from "@/lib/format";
 
 export interface ReportedWifiNetwork {
   readonly ssid: string;
@@ -106,24 +107,26 @@ export function buildDeviceOverview(
     {
       key: "connection",
       label: "Connection",
-      value: online ? "Online" : "Not reporting",
-      detail: `Updated ${new Date(device.reported_at_epoch * 1000).toLocaleString()}`,
+      value: online ? "Online" : "Offline",
+      detail: online
+        ? `Updated ${new Date(device.reported_at_epoch * 1000).toLocaleTimeString()}`
+        : `Last seen ${formatLastSeen(device.reported_at_epoch, nowEpoch)}`,
       tone: online ? "live" : "warning",
     },
     {
       key: "power",
       label: "Battery",
       value: `${Math.round(device.battery_percent)}%`,
-      detail: device.battery_charging ? "Charging" : undefined,
-      tone: device.battery_percent <= 20 ? "warning" : "neutral",
+      detail: online ? (device.battery_charging ? "Charging" : undefined) : "Last reported",
+      tone: online && device.battery_percent <= 20 ? "warning" : "neutral",
     },
     ...(connectedNetwork
       ? [{
           key: "network" as const,
           label: "Wi-Fi",
           value: connectedNetwork.ssid,
-          detail: "Connected",
-          tone: "live" as const,
+          detail: online ? "Connected" : "Last network",
+          tone: online ? ("live" as const) : ("neutral" as const),
         }]
       : []),
     ...(software

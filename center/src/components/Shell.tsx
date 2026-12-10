@@ -205,7 +205,7 @@ export function Shell({
           the top nav only). */}
       <footer className={styles.systemToolbar} id="footer-nav" data-testid="footer-nav">
         <div className={styles.left}>
-          <Link href="/" className={styles.homeLink} id="humane-logo" data-testid="humane-logo" aria-label="Humane Center home">
+          <Link href="/" className={styles.homeLink} id="humane-logo" data-testid="humane-logo" aria-label="Luma Center home">
             <HumaneLogo size={24} />
           </Link>
         </div>

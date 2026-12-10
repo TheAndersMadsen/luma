@@ -14,7 +14,7 @@
   position: sticky;
   top: calc(var(--toolbarHeight) + 20px);
   align-self: start;
-  max-height: calc(100dvh - var(--toolbarHeight) - 120px - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - var(--toolbarHeight) - 88px - env(safe-area-inset-bottom));
   overflow-y: auto;
   padding-right: 4px;
   color-scheme: dark;
@@ -471,7 +471,7 @@
 .navContainer {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
 .group {
@@ -886,6 +886,12 @@
  * standing invitation to render it, so it goes with the decision that removed
  * the markup. Restore both together, if a write path ever exists.
  */
+
+@media (hover: none), (max-width: 767px) {
+  .searchShortcutHint {
+    display: none;
+  }
+}
 
 @media (max-width: 767px) {
   .settingsWelcome { flex-direction: column; align-items: stretch; gap: 20px; }

@@ -57,13 +57,50 @@ export async function GET() {
         },
       );
     }
-    return new Response(res.body, {
-      status: res.status,
-      headers: {
-        "content-type": "application/json",
-        ...sourceHeaders({ state: "live" }),
+    const raw = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!raw || typeof raw !== "object") {
+      return Response.json(
+        {
+          assistant: false,
+          speech: false,
+          model: "unreachable",
+          provider_authority: "unknown",
+          tools: [],
+        },
+        {
+          status: 503,
+          headers: sourceHeaders({
+            state: "degraded",
+            fallback: "empty",
+            degraded: "Assistant is unavailable.",
+          }),
+        },
+      );
+    }
+    const tools = Array.isArray(raw.tools)
+      ? raw.tools.flatMap((entry) => {
+          if (!entry || typeof entry !== "object") return [];
+          const tool = entry as Record<string, unknown>;
+          return typeof tool.name === "string" &&
+            typeof tool.live === "boolean" &&
+            typeof tool.needs === "string"
+            ? [{ name: tool.name, live: tool.live, needs: tool.needs }]
+            : [];
+        })
+      : [];
+    return Response.json(
+      {
+        assistant: Boolean(raw.assistant),
+        speech: Boolean(raw.speech),
+        model: typeof raw.model === "string" ? raw.model : "unknown",
+        provider_authority: raw.provider_authority === "cosmos" ? "cosmos" : "unknown",
+        tools,
       },
-    });
+      {
+        status: res.status,
+        headers: sourceHeaders({ state: "live" }),
+      },
+    );
   } catch {
     return Response.json(
       {

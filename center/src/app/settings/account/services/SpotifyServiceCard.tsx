@@ -11,6 +11,7 @@ import {
   spotifySearchResultSchema,
   spotifyStatusSchema,
   type MusicProvider,
+  type MusicProviderStatus,
   type SpotifySearchTrack,
   type SpotifyStatus,
 } from "@/lib/contracts/music";
@@ -202,7 +203,7 @@ function spotifyState(status: SpotifyStatus): { label: string; tone: StatusTone;
           ? "Your Pin pairing couldn’t be confirmed."
           : status.unavailable_reason === "pin_update_required"
             ? "Update your Pin’s music service."
-            : "Your Pin couldn’t be reached.";
+            : "Your Pin is offline right now. Your music accounts stay connected in Center — wake your Pin to change its active player.";
     return { label: "Unavailable", tone: "degraded", copy };
   }
   if (status.state === "disabled") {
@@ -233,9 +234,10 @@ function providerAccountState(
 ): { label: string; tone: StatusTone; copy: string } {
   if (provider === "spotify") return spotifyState(status);
   const providerLabel = providerOption(provider).label;
-  const pinCopy = status.state === "unavailable"
-    ? " Pair your Ai Pin to choose it for music."
-    : "";
+  const pinCopy =
+    status.state === "unavailable" && status.unavailable_reason === "pin_not_paired"
+      ? " Pair your Ai Pin to choose it for music."
+      : "";
   const state = status.providers?.[provider]?.state;
   if (state === "connected_playback_runtime_required") {
     return {
@@ -303,19 +305,56 @@ async function spotifyRequest(
   return parseResponse(spotifyStatusSchema, body);
 }
 
-export function SpotifyServiceCard() {
-  const [status, setStatus] = useState<SpotifyStatus | null>(null);
-  const [activeProvider, setActiveProvider] = useState<MusicProvider>("spotify");
+export interface InitialMusicAccounts {
+  readonly active_provider: MusicProvider;
+  readonly providers: MusicProviderStatus;
+}
+
+function initialStatusFromAccounts(accounts: InitialMusicAccounts): SpotifyStatus {
+  return {
+    active_provider: accounts.active_provider,
+    enabled: false,
+    experimental_acknowledged: false,
+    state: "unavailable",
+    device_name: "Ai Pin",
+    engine_ready: false,
+    providers: accounts.providers,
+  };
+}
+
+export function SpotifyServiceCard({
+  initialAccounts,
+}: {
+  readonly initialAccounts?: InitialMusicAccounts;
+} = {}) {
+  const [status, setStatus] = useState<SpotifyStatus | null>(() =>
+    initialAccounts ? initialStatusFromAccounts(initialAccounts) : null,
+  );
+  const [activeProvider, setActiveProvider] = useState<MusicProvider>(() => {
+    if (!initialAccounts) return "spotify";
+    if (initialAccounts.active_provider !== "spotify") return initialAccounts.active_provider;
+    const connected = MUSIC_PROVIDER_OPTIONS
+      .map(({ value }) => value)
+      .find(
+        (provider) =>
+          provider !== "spotify" &&
+          (initialAccounts.providers[provider]?.state === "connected" ||
+            initialAccounts.providers[provider]?.state === "connected_playback_runtime_required"),
+      );
+    return connected ?? initialAccounts.active_provider;
+  });
   const [enabled, setEnabled] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [deviceName, setDeviceName] = useState("Ai Pin");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialAccounts);
+  const [pinChecking, setPinChecking] = useState(Boolean(initialAccounts));
   const [action, setAction] = useState<Action>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pairingDeadline, setPairingDeadline] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const draftInitializedRef = useRef(false);
+  const draftInitializedRef = useRef(Boolean(initialAccounts));
+  const userTouchedProviderRef = useRef(false);
   const musicReturnRef = useRef<MusicReturn | null | undefined>(undefined);
   const requestGenerationRef = useRef(0);
   const previousYoutubeStateRef = useRef<
@@ -362,11 +401,15 @@ export function SpotifyServiceCard() {
       const connectedProvider = MUSIC_PROVIDER_OPTIONS
         .map(({ value }) => value)
         .find((provider) => provider !== "spotify" && providerConnected(next, provider));
-      setActiveProvider(connectedProvider ?? "spotify");
+      if (!userTouchedProviderRef.current) {
+        setActiveProvider(connectedProvider ?? "spotify");
+      }
       draftInitializedRef.current = true;
     }
     if (next.state !== "unavailable" && (syncDraft || !draftInitializedRef.current)) {
-      setActiveProvider(next.active_provider);
+      if (!userTouchedProviderRef.current) {
+        setActiveProvider(next.active_provider);
+      }
       setEnabled(next.enabled);
       setAcknowledged(next.experimental_acknowledged);
       setDeviceName(next.device_name || "Ai Pin");
@@ -398,7 +441,10 @@ export function SpotifyServiceCard() {
       } finally {
         const latest = request.isCurrent();
         request.finish();
-        if (latest) setLoading(false);
+        if (latest) {
+          setLoading(false);
+          setPinChecking(false);
+        }
       }
     },
     [acceptStatus, beginRequest],
@@ -708,21 +754,28 @@ export function SpotifyServiceCard() {
       ) : status ? (
         <>
           {status.state === "unavailable" ? (
-            <div className={styles.noticeArea}>
-              <StatusMessage tone="warning" onRetry={() => void loadStatus()}>
-                {pinState?.copy ?? "Your Pin’s music service is unavailable."}
-              </StatusMessage>
-              {status.unavailable_reason === "pin_not_paired" ||
-              status.unavailable_reason === "pairing_unconfirmed" ? (
-                <Link className={styles.quietButton} href="/settings/pin/setup">
-                  Pair My Ai Pin
-                </Link>
-              ) : status.fallback_setup ? (
-                <Link className={styles.quietButton} href="/settings/pin">
-                  Check Pin connection
-                </Link>
-              ) : null}
-            </div>
+            pinChecking ? (
+              <div className={styles.summary}>
+                <span>{state?.copy}</span>
+                <span className={styles.account}>Checking your Pin…</span>
+              </div>
+            ) : (
+              <div className={styles.noticeArea}>
+                <StatusMessage tone="warning" onRetry={() => void loadStatus()}>
+                  {pinState?.copy ?? "Your Pin’s music service is unavailable."}
+                </StatusMessage>
+                {status.unavailable_reason === "pin_not_paired" ||
+                status.unavailable_reason === "pairing_unconfirmed" ? (
+                  <Link className={styles.quietButton} href="/settings/pin/setup">
+                    Pair My Ai Pin
+                  </Link>
+                ) : status.fallback_setup ? (
+                  <Link className={styles.quietButton} href="/settings/pin">
+                    Check Pin connection
+                  </Link>
+                ) : null}
+              </div>
+            )
           ) : (
             <div className={styles.summary}>
               <span>{state?.copy}</span>
@@ -769,7 +822,10 @@ export function SpotifyServiceCard() {
                   className={styles.providerSelect}
                   value={activeProvider}
                   disabled={busy}
-                  onChange={(event) => setActiveProvider(event.target.value as MusicProvider)}
+                  onChange={(event) => {
+                    userTouchedProviderRef.current = true;
+                    setActiveProvider(event.target.value as MusicProvider);
+                  }}
                 >
                   {MUSIC_PROVIDER_OPTIONS.map((provider) => (
                     <option
@@ -789,10 +845,19 @@ export function SpotifyServiceCard() {
 
               {spotifySelected && status.state === "unavailable" ? (
                 <div className={styles.providerNote}>
-                  <strong>Pair Spotify with your Ai Pin</strong>
+                  <strong>
+                    {pinChecking
+                      ? "Checking Spotify on your Ai Pin"
+                      : status.unavailable_reason === "pin_not_paired"
+                        ? "Pair Spotify with your Ai Pin"
+                        : "Spotify pairs on your Ai Pin"}
+                  </strong>
                   <span>
-                    Spotify pairs directly with the Pin. Pair your Pin first, or choose another
-                    provider above to connect its account in Center now.
+                    {pinChecking
+                      ? "Checking your Pin’s connection. You can manage YouTube Music or TIDAL above any time."
+                      : status.unavailable_reason === "pin_not_paired"
+                        ? "Spotify pairs directly with the Pin. Pair your Pin first, or choose another provider above to connect its account in Center now."
+                        : "Your Pin is offline right now. Wake your Pin to check or pair Spotify, or use YouTube Music or TIDAL above."}
                   </span>
                 </div>
               ) : spotifySelected ? (
@@ -935,52 +1000,53 @@ export function SpotifyServiceCard() {
                 </div>
               )}
 
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  disabled={
-                    busy ||
-                    status.state === "unavailable" ||
-                    !dirty ||
-                    !providerReady ||
-                    (spotifySelected && !nameValid)
-                  }
-                  onClick={() => void saveSettings()}
-                >
-                  {action === "saving" ? "Saving…" : "Save"}
-                </button>
-                {spotifySelected && status.state === "not_configured" ? (
+              {status.state !== "unavailable" ? (
+                <div className={styles.actions}>
                   <button
                     type="button"
-                    className={styles.primaryButton}
-                    disabled={!canPair}
-                    onClick={() => void startPairing()}
+                    className={styles.secondaryButton}
+                    disabled={
+                      busy ||
+                      !dirty ||
+                      !providerReady ||
+                      (spotifySelected && !nameValid)
+                    }
+                    onClick={() => void saveSettings()}
                   >
-                    {action === "pairing" ? "Starting…" : "Start pairing"}
+                    {action === "saving" ? "Saving…" : "Save"}
                   </button>
-                ) : null}
-                {spotifySelected && status.state === "error" ? (
-                  <button
-                    type="button"
-                    className={styles.primaryButton}
-                    disabled={!canPair}
-                    onClick={() => void startPairing()}
-                  >
-                    Pair again
-                  </button>
-                ) : null}
-                {spotifySelected && (status.state === "ready" || status.state === "error") ? (
-                  <button
-                    type="button"
-                    className={styles.dangerButton}
-                    disabled={busy}
-                    onClick={() => void disconnect()}
-                  >
-                    {action === "disconnecting" ? "Disconnecting…" : "Disconnect"}
-                  </button>
-                ) : null}
-              </div>
+                  {spotifySelected && status.state === "not_configured" ? (
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      disabled={!canPair}
+                      onClick={() => void startPairing()}
+                    >
+                      {action === "pairing" ? "Starting…" : "Start pairing"}
+                    </button>
+                  ) : null}
+                  {spotifySelected && status.state === "error" ? (
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      disabled={!canPair}
+                      onClick={() => void startPairing()}
+                    >
+                      Pair again
+                    </button>
+                  ) : null}
+                  {spotifySelected && (status.state === "ready" || status.state === "error") ? (
+                    <button
+                      type="button"
+                      className={styles.dangerButton}
+                      disabled={busy}
+                      onClick={() => void disconnect()}
+                    >
+                      {action === "disconnecting" ? "Disconnecting…" : "Disconnect"}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           )}
 

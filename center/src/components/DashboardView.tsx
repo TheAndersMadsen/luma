@@ -389,7 +389,7 @@ export function DashboardView({
                             </span>
                           </div>
                           <span className={styles.serviceTag}>
-                            {formatTimestamp(track.userCreatedAt)} · {musicProviderLabel(provider)}
+                            {formatTimestamp(track.userCreatedAt)} • {musicProviderLabel(provider)}
                           </span>
                         </Link>
                       );

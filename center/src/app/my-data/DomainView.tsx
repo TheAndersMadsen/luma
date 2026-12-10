@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, RowsSkeleton } from "@/components/States";
 import { StatusMessage } from "@/components/Status";
 import buttons from "@/components/buttons.module.css";
 import styles from "@/components/views.module.css";
-import { AiMicIcon, MusicIcon, PhoneIcon, SearchIcon, TranslationIcon } from "@/icons";
+import { AiMicIcon, GenericMusicIcon, PhoneIcon, SearchIcon, TranslationIcon } from "@/icons";
 import type { AiMicRecord, MusicRecord, PhoneCallRecord, TranslationRecord } from "@/lib/contracts/events";
 import { albumTint, callDisplayName, callSummary, formatTimestamp, isSealedEvent } from "@/lib/format";
 import { musicPresentation, musicProviderLabel } from "@/lib/musicActivityPresentation";
@@ -28,7 +28,7 @@ const TITLES: Record<Domain, string> = {
 
 const ICONS: Record<Domain, React.ReactNode> = {
   AI_MIC: <AiMicIcon size={20} />,
-  MUSIC: <MusicIcon size={20} />,
+  MUSIC: <GenericMusicIcon size={20} />,
   TRANSLATION: <TranslationIcon size={20} />,
   CALL: <PhoneIcon size={20} />,
 };
@@ -36,7 +36,7 @@ const ICONS: Record<Domain, React.ReactNode> = {
 /** The same four glyphs at empty-state size, each view's OWN domain icon. */
 const EMPTY_ICONS: Record<Domain, React.ReactNode> = {
   AI_MIC: <AiMicIcon size={48} />,
-  MUSIC: <MusicIcon size={48} />,
+  MUSIC: <GenericMusicIcon size={48} />,
   TRANSLATION: <TranslationIcon size={48} />,
   CALL: <PhoneIcon size={48} />,
 };

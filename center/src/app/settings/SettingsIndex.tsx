@@ -12,6 +12,7 @@ import {
 } from "./settingsRegistry";
 import { useOperatorEntitlement } from "./useOperatorEntitlement";
 import { COMMUNITY_DISCORD_URL } from "@/lib/community";
+import { formatLastSeen } from "@/lib/format";
 import { useDeviceStatus, usePairedPins } from "@/lib/queries";
 
 function SettingLinks({ group }: { group: SettingsGroup }) {
@@ -59,7 +60,9 @@ function PinOverview() {
     : unreadable
       ? "Status unavailable. Your pairing is unchanged."
       : device
-        ? `${online ? "Online" : "Last reported"} · ${Math.round(device.battery_percent)}% battery${device.battery_charging ? " · Charging" : ""}`
+        ? online
+          ? `Online · ${Math.round(device.battery_percent)}% battery${device.battery_charging ? " · Charging" : ""}`
+          : `Last seen ${formatLastSeen(device.reported_at_epoch)} · ${Math.round(device.battery_percent)}% battery`
         : "Battery, connection and your paired Pins.";
 
   return (

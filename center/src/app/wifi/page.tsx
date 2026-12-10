@@ -4,7 +4,6 @@ import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 
 import { CaretDown } from "@/icons";
-import { PublicUtilityFrame } from "@/components/PublicUtilityFrame";
 import { GuidedSetupReturn } from "@/components/GuidedSetupReturn";
 import settings from "@/app/settings/settings.module.css";
 import styles from "./wifi.module.css";
@@ -54,11 +53,11 @@ export default function WifiPage() {
   }
 
   return (
-    <PublicUtilityFrame title="Wi-Fi">
+    <>
       <section className={settings.section} data-testid="wifi-qr-generator">
         <header className={styles.sectionHeader}>
           <div>
-            <h1 className={styles.sectionTitle}>{generated ? "Scan this code" : "Add a Wi-Fi network"}</h1>
+            <h2 className={styles.sectionTitle}>{generated ? "Scan this code" : "Add a Wi-Fi network"}</h2>
             <p className={styles.sectionDescription}>
               {generated
                 ? "Keep this page open while your Pin connects."
@@ -181,6 +180,6 @@ export default function WifiPage() {
         )}
       </section>
       <GuidedSetupReturn />
-    </PublicUtilityFrame>
+    </>
   );
 }

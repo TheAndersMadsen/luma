@@ -177,18 +177,6 @@ export default function Page() {
   return (
     <>
       <section className={settings.section}>
-        <div className={settings.sectionHeader}>
-          <span className={settings.sectionTitle}>Features</span>
-        </div>
-        <div className={styles.intro}>
-          <p>
-            Choose how your Pin behaves. Your choices apply only to the Pins on your account, and some
-            take effect after your Pin restarts.
-          </p>
-        </div>
-      </section>
-
-      <section className={settings.section}>
         <div className={styles.toolbar}>
           <label className={styles.searchLabel}>
             <span>Find a feature</span>
