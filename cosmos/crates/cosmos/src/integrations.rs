@@ -19,10 +19,16 @@ const CONFIG_FILE: &str = "integrations.json";
 /// What Cosmos last saw of the OS3 connection. An observation, not a setting,
 /// so it sits beside the settings rather than in them.
 const OS3_STATUS_FILE: &str = "os3-status.json";
+/// What Cosmos last saw of the Muse connection. An observation, not a setting.
+const MUSE_STATUS_FILE: &str = "muse-status.json";
 /// A whole browser `Cookie` header can exceed one cookie's 4 KiB limit.
 const MAX_OS3_COOKIE_BYTES: usize = 16 * 1024;
+/// Bounded size for a pasted `pairing.json` from `musegadget`.
+const MAX_MUSE_PAIRING_BYTES: usize = 16 * 1024;
 /// OS3's display name for the owner's agent, as Center shows it.
 pub const MAX_OS3_BUTLER_NAME_CHARS: usize = 64;
+/// Muse's display name from `GET /api/gadget/me`, as Center shows it.
+pub const MAX_MUSE_NAME_CHARS: usize = 64;
 /// Saved assistant profiles the owner switches between.
 pub const MAX_ASSISTANT_PROFILES: usize = 16;
 pub const MAX_ASSISTANT_PROFILE_NAME_CHARS: usize = 64;
@@ -275,6 +281,102 @@ pub struct Os3Status {
     pub last_used_at_ms: Option<u64>,
 }
 
+/// Validated Muse gadget pairing credentials (parsed from `musegadget`'s
+/// `pairing.json` obtained by pairing with the Muse app over BLE).
+#[derive(Clone, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MusePairing {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub node_id: String,
+    pub username: Option<String>,
+    pub api_url_v2: Option<String>,
+    pub noise_host: Option<String>,
+    pub preferred_vm_id: Option<String>,
+}
+
+impl MusePairing {
+    pub fn effective_api_root(&self) -> &str {
+        self.api_url_v2
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(crate::backends::muse::DEFAULT_API_BASE)
+    }
+
+    pub fn effective_noise_host(&self) -> &str {
+        self.noise_host
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(crate::backends::muse::DEFAULT_NOISE_HOST)
+    }
+}
+
+impl std::fmt::Debug for MusePairing {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MusePairing")
+            .field("node_id", &self.node_id)
+            .field("access_token_configured", &!self.access_token.is_empty())
+            .field("refresh_token_configured", &!self.refresh_token.is_empty())
+            .finish()
+    }
+}
+
+/// Optional connection to Muse, Meta's personal AI agent (`gadgets.muse.ai`).
+/// Off by default and configured only from Center.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MuseConfig {
+    pub enabled: bool,
+    pub pairing: Option<MusePairing>,
+    /// Optional `mgst_...` SDK token from `gadgets.muse.ai/settings/sdk-tokens`,
+    /// presented on `/device_token/refresh`.
+    pub sdk_token: Option<String>,
+}
+
+impl MuseConfig {
+    pub fn configured(&self) -> bool {
+        self.enabled && self.pairing.is_some()
+    }
+}
+
+impl std::fmt::Debug for MuseConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MuseConfig")
+            .field("enabled", &self.enabled)
+            .field("pairing_configured", &self.pairing.is_some())
+            .field("sdk_token_configured", &self.sdk_token.is_some())
+            .finish()
+    }
+}
+
+/// What the last contact with Muse showed, naming the step that failed.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MuseState {
+    #[default]
+    Untested,
+    Connected,
+    PairingExpired,
+    NoVm,
+    SocketRefused,
+    Unavailable,
+    Dropped,
+    TimedOut,
+}
+
+/// Center's view of the Muse connection. Holds no credentials.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MuseStatus {
+    pub(crate) pairing_digest: Option<String>,
+    pub state: MuseState,
+    pub muse_name: Option<String>,
+    pub checked_at_ms: Option<u64>,
+    pub last_used_at_ms: Option<u64>,
+}
+
 impl Default for SpeechConfig {
     fn default() -> Self {
         Self {
@@ -295,6 +397,7 @@ pub struct IntegrationsConfig {
     pub speech: SpeechConfig,
     pub food: FoodConfig,
     pub os3: Os3Config,
+    pub muse: MuseConfig,
 }
 
 impl Default for IntegrationsConfig {
@@ -307,6 +410,7 @@ impl Default for IntegrationsConfig {
             speech: SpeechConfig::default(),
             food: FoodConfig::default(),
             os3: Os3Config::default(),
+            muse: MuseConfig::default(),
         }
     }
 }
@@ -364,6 +468,7 @@ pub struct IntegrationsUpdate {
     pub speech: Option<SpeechUpdate>,
     pub food: Option<FoodUpdate>,
     pub os3: Option<Os3Update>,
+    pub muse: Option<MuseUpdate>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -441,6 +546,29 @@ impl std::fmt::Debug for Os3Update {
     }
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MuseUpdate {
+    pub enabled: Option<bool>,
+    /// Raw JSON from `musegadget`'s `pairing.json`. Missing preserves stored;
+    /// empty clears it.
+    pub pairing_json: Option<String>,
+    /// Optional `mgst_...` SDK token from `gadgets.muse.ai/settings/sdk-tokens`.
+    /// Missing preserves stored; empty clears it.
+    pub sdk_token: Option<String>,
+}
+
+impl std::fmt::Debug for MuseUpdate {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MuseUpdate")
+            .field("enabled", &self.enabled)
+            .field("pairing_json_supplied", &self.pairing_json.is_some())
+            .field("sdk_token_supplied", &self.sdk_token.is_some())
+            .finish()
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum IntegrationError {
     #[error("integration configuration is invalid: {0}")]
@@ -453,6 +581,7 @@ pub struct IntegrationStore {
     config: RwLock<IntegrationsConfig>,
     path: Option<PathBuf>,
     os3_status: RwLock<Os3Status>,
+    muse_status: RwLock<MuseStatus>,
 }
 
 impl IntegrationStore {
@@ -478,10 +607,27 @@ impl IntegrationStore {
                 ..Default::default()
             };
         }
+        let mut muse_status = path
+            .as_ref()
+            .and_then(|path| fs::read(path.with_file_name(MUSE_STATUS_FILE)).ok())
+            .and_then(|bytes| serde_json::from_slice::<MuseStatus>(&bytes).ok())
+            .unwrap_or_default();
+        let current_muse_digest = config
+            .muse
+            .pairing
+            .as_ref()
+            .map(crate::backends::muse::pairing_digest);
+        if muse_status.pairing_digest != current_muse_digest {
+            muse_status = MuseStatus {
+                last_used_at_ms: muse_status.last_used_at_ms,
+                ..Default::default()
+            };
+        }
         Ok(Arc::new(Self {
             config: RwLock::new(config),
             path,
             os3_status: RwLock::new(os3_status),
+            muse_status: RwLock::new(muse_status),
         }))
     }
 
@@ -491,6 +637,7 @@ impl IntegrationStore {
             config: RwLock::new(config),
             path: None,
             os3_status: RwLock::new(Os3Status::default()),
+            muse_status: RwLock::new(MuseStatus::default()),
         })
     }
 
@@ -520,8 +667,71 @@ impl IntegrationStore {
                 };
             });
         }
+        if next.muse.pairing != current.muse.pairing {
+            self.change_muse_status(|status| {
+                *status = MuseStatus {
+                    last_used_at_ms: status.last_used_at_ms,
+                    ..MuseStatus::default()
+                };
+            });
+        }
         *current = next.clone();
         Ok(next)
+    }
+
+    pub fn muse_status(&self) -> MuseStatus {
+        self.muse_status
+            .read()
+            .expect("integration lock poisoned")
+            .clone()
+    }
+
+    pub fn record_muse_status(&self, next: MuseStatus) {
+        let config = self.config.read().expect("integration lock poisoned");
+        let current_digest = config
+            .muse
+            .pairing
+            .as_ref()
+            .map(crate::backends::muse::pairing_digest);
+        if next.pairing_digest != current_digest {
+            return;
+        }
+        self.change_muse_status(|status| {
+            *status = next;
+        });
+        drop(config);
+    }
+
+    pub fn update_muse_tokens(
+        &self,
+        access_token: &str,
+        refresh_token: &str,
+    ) -> Result<(), IntegrationError> {
+        let mut current = self.config.write().expect("integration lock poisoned");
+        let Some(pairing) = current.muse.pairing.as_mut() else {
+            return Ok(());
+        };
+        pairing.access_token = access_token.to_owned();
+        pairing.refresh_token = refresh_token.to_owned();
+        let next = current.clone();
+        if self.path.is_some() {
+            self.persist(&next)?;
+        }
+        Ok(())
+    }
+
+    fn change_muse_status(&self, change: impl FnOnce(&mut MuseStatus)) {
+        let mut status = self.muse_status.write().expect("integration lock poisoned");
+        change(&mut status);
+        let Some(path) = self.path.as_ref() else {
+            return;
+        };
+        let written = serde_json::to_vec_pretty(&*status)
+            .map_err(io::Error::other)
+            .and_then(|bytes| write_owner_only(&path.with_file_name(MUSE_STATUS_FILE), &bytes));
+        if written.is_err() {
+            tracing::warn!("the Muse connection status could not be saved");
+        }
     }
 
     fn persist(&self, config: &IntegrationsConfig) -> Result<(), IntegrationError> {
@@ -665,6 +875,22 @@ pub fn value(name: &str) -> Option<String> {
     active().value(name)
 }
 
+pub fn current() -> IntegrationsConfig {
+    active().snapshot()
+}
+
+pub fn muse_status() -> MuseStatus {
+    active().muse_status()
+}
+
+pub fn record_muse_status(status: MuseStatus) {
+    active().record_muse_status(status);
+}
+
+pub fn update_muse_tokens(access_token: &str, refresh_token: &str) -> Result<(), IntegrationError> {
+    active().update_muse_tokens(access_token, refresh_token)
+}
+
 /// Read speech readiness written by Center for another Cosmos workload. The
 /// feature-flags service is a separate process, but shares the Cosmos state
 /// volume with ai-bus. `None` means Center has not saved settings yet, so the
@@ -785,6 +1011,112 @@ fn apply_update(
             config.os3.enabled = value;
         }
         update_secret(&mut config.os3.session_cookie, update.session_cookie);
+    }
+    if let Some(update) = update.muse {
+        if let Some(value) = update.enabled {
+            config.muse.enabled = value;
+        }
+        if let Some(raw_pairing) = update.pairing_json {
+            let trimmed = raw_pairing.trim();
+            if trimmed.is_empty() {
+                config.muse.pairing = None;
+            } else {
+                config.muse.pairing = Some(parse_muse_pairing_json(trimmed)?);
+            }
+        }
+        update_secret(&mut config.muse.sdk_token, update.sdk_token);
+    }
+    Ok(())
+}
+
+/// Parse and validate a `pairing.json` exported from `musegadget` (or another
+/// Muse gadget paired with the Muse app).
+pub fn parse_muse_pairing_json(raw: &str) -> Result<MusePairing, IntegrationError> {
+    if raw.len() > MAX_MUSE_PAIRING_BYTES {
+        return Err(IntegrationError::Invalid("Muse pairing JSON is too large"));
+    }
+    let parsed: serde_json::Value = serde_json::from_str(raw)
+        .map_err(|_| IntegrationError::Invalid("Muse pairing JSON is malformed"))?;
+    let obj = parsed.as_object().ok_or(IntegrationError::Invalid(
+        "Muse pairing JSON must be an object",
+    ))?;
+    let access_token = obj
+        .get("access_token")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or(IntegrationError::Invalid(
+            "Muse pairing JSON must include access_token",
+        ))?;
+    let refresh_token = obj
+        .get("refresh_token")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or(IntegrationError::Invalid(
+            "Muse pairing JSON must include refresh_token",
+        ))?;
+    let node_id = obj
+        .get("node_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("luma-pin");
+    let pairing = MusePairing {
+        access_token: access_token.to_owned(),
+        refresh_token: refresh_token.to_owned(),
+        node_id: node_id.to_owned(),
+        username: obj
+            .get("username")
+            .and_then(serde_json::Value::as_str)
+            .and_then(optional),
+        api_url_v2: obj
+            .get("api_url_v2")
+            .and_then(serde_json::Value::as_str)
+            .and_then(optional)
+            .map(|s| s.trim_end_matches('/').to_owned()),
+        noise_host: obj
+            .get("noise_host")
+            .and_then(serde_json::Value::as_str)
+            .and_then(optional),
+        preferred_vm_id: obj
+            .get("preferred_vm_id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(optional),
+    };
+    validate_muse_pairing(&pairing)?;
+    Ok(pairing)
+}
+
+fn validate_muse_pairing(pairing: &MusePairing) -> Result<(), IntegrationError> {
+    if pairing.access_token.is_empty()
+        || pairing.access_token.len() > 8192
+        || pairing.access_token.contains(['\r', '\n', '\0'])
+    {
+        return Err(IntegrationError::Invalid("Muse access token is invalid"));
+    }
+    if pairing.refresh_token.is_empty()
+        || pairing.refresh_token.len() > 8192
+        || pairing.refresh_token.contains(['\r', '\n', '\0'])
+    {
+        return Err(IntegrationError::Invalid("Muse refresh token is invalid"));
+    }
+    if !crate::backends::muse::is_valid_node_id(&pairing.node_id) {
+        return Err(IntegrationError::Invalid("Muse node_id is invalid"));
+    }
+    if let Some(api_url) = pairing.api_url_v2.as_deref()
+        && !crate::backends::muse::is_allowed_api_base(api_url)
+    {
+        return Err(IntegrationError::Invalid(
+            "Muse api_url_v2 is not an allowed Muse API host",
+        ));
+    }
+    if let Some(noise_host) = pairing.noise_host.as_deref()
+        && !crate::backends::muse::is_allowed_noise_host(noise_host)
+    {
+        return Err(IntegrationError::Invalid(
+            "Muse noise_host is not an allowed Muse Noise host",
+        ));
     }
     Ok(())
 }
@@ -925,6 +1257,16 @@ fn validate(config: &IntegrationsConfig) -> Result<(), IntegrationError> {
             || !cookie.bytes().all(|byte| (b' '..=b'~').contains(&byte)))
     {
         return Err(IntegrationError::Invalid("OS3 session cookie is invalid"));
+    }
+    if let Some(pairing) = config.muse.pairing.as_ref() {
+        validate_muse_pairing(pairing)?;
+    }
+    if let Some(sdk_token) = config.muse.sdk_token.as_deref()
+        && !crate::backends::muse::is_valid_sdk_token(sdk_token)
+    {
+        return Err(IntegrationError::Invalid(
+            "Muse SDK token must start with mgst_ and come from gadgets.muse.ai",
+        ));
     }
     if let Some(region) = config.speech.azure_region.as_deref()
         && (region.len() > 64

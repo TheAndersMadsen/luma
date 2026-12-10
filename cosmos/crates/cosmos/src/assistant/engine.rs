@@ -603,6 +603,18 @@ impl Engine {
             && (super::llm::explicit_os3_request(&utterance)
                 || contextual_intent.is_some()
                 || contextual_os3.is_err());
+        let explicit_muse = !explicit_os3
+            && system_addendum.is_none()
+            && actions_in_run == 0
+            && tools.iter().any(|tool| tool.name == catalog::MUSE_TOOL)
+            && super::llm::explicit_muse_request(&utterance);
+        let explicit_remote: Option<(&'static str, &'static str)> = if explicit_os3 {
+            Some((catalog::OS3_TOOL, "The wearer explicitly asked OS3"))
+        } else if explicit_muse {
+            Some((catalog::MUSE_TOOL, "The wearer explicitly asked Muse"))
+        } else {
+            None
+        };
 
         // Stock's legacy consumer cannot recover when the model skips a
         // device-side prerequisite. Keep only closed prerequisites and
@@ -613,7 +625,7 @@ impl Engine {
             .is_none()
             .then(|| deterministic_device_action(&req, &tools))
             .flatten();
-        run.set_route(if explicit_os3 || deterministic.is_some() {
+        run.set_route(if explicit_remote.is_some() || deterministic.is_some() {
             RouteClass::D1
         } else {
             RouteClass::A1
@@ -634,7 +646,7 @@ impl Engine {
                 .and_then(|context| catalog::replayed_location(&context.turns));
         }
 
-        if !explicit_os3 && !location_allowed && automatic_location_request(&req) {
+        if explicit_remote.is_none() && !location_allowed && automatic_location_request(&req) {
             run.set_route(RouteClass::D1);
             finish(&tx, respond(LOCATION_PRIVACY_RESPONSE, parent, new_id())).await;
             run.finish_recorded("blocked", &self.tools).await;
@@ -656,18 +668,18 @@ impl Engine {
             run.finish_recorded("answered", &self.tools).await;
             return;
         }
-        if explicit_os3 {
+        if let Some((remote_tool, remote_thought)) = explicit_remote {
             let call = ToolCall {
-                name: catalog::OS3_TOOL.to_owned(),
+                name: remote_tool.to_owned(),
                 arguments: "{}".to_owned(),
             };
             let action_id = new_id();
-            run.note_tool_call(catalog::OS3_TOOL);
+            run.note_tool_call(remote_tool);
             if send(
                 &tx,
                 node(action_turn(
                     &call,
-                    "The wearer explicitly asked OS3",
+                    remote_thought,
                     parent,
                     action_id.clone(),
                     pb::SynapseSource::Server,
@@ -681,7 +693,7 @@ impl Engine {
             }
             tool_context.first_step_request = Some(utterance.clone());
             let Some(observation) = bounded_tool_or_cancel(
-                catalog::execute_tool_with(catalog::OS3_TOOL, "{}", &tool_context),
+                catalog::execute_tool_with(remote_tool, "{}", &tool_context),
                 run_deadline,
                 TERMINAL_RESERVE,
                 &tx,
@@ -695,7 +707,7 @@ impl Engine {
             if send(
                 &tx,
                 node(observation_turn(
-                    catalog::OS3_TOOL,
+                    remote_tool,
                     &observation,
                     action_id,
                     observation_id.clone(),

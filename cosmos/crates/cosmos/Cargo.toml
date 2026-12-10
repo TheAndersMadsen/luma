@@ -22,8 +22,8 @@ serde_json = "1.0.138"
 thiserror.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
-# The optional OS3 agent service speaks WebSocket. rustls with the bundled
-# WebPKI roots matches reqwest's TLS posture. No native TLS stack.
+# The optional OS3 and Muse agent services speak WebSocket (Muse over Noise XX).
+# rustls with the bundled WebPKI roots matches reqwest's TLS posture. No native TLS stack.
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 prost.workspace = true
 # Pinned to EXACTLY the versions the device's libopaque.so was built from

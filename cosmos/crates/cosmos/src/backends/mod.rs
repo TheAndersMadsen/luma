@@ -24,6 +24,7 @@
 //! | `COSMOS_PPLX_API_KEY` | Perplexity | `ask_online` (`MODE_PPLX_API`) |
 //! | _(none)_ | Wikipedia | `wikipedia` (`MODE_WIKIPEDIA`) |
 //! | _(Center only)_ OS3 enabled + session cookie | Rabbit OS3 agent service | `ask_os3` |
+//! | _(Center only)_ Muse enabled + gadget pairing | Meta Muse agent service (`gadgets.muse.ai`) | `ask_muse` |
 //! | _(operator API only)_ MCP servers added by the owner | Any Streamable HTTP MCP server | `mcp_<server>_<tool>`, `manage_tool_servers` (`crate::mcp`) |
 //!
 //! **Implemented, not observed:** private SearXNG is an Luma
@@ -50,6 +51,7 @@
 
 pub mod azure_speech;
 pub mod food;
+pub mod muse;
 pub mod music;
 pub mod music_discovery;
 pub mod os3;

@@ -16,6 +16,8 @@ type ServiceState = {
   optional?: boolean;
   /** The operator's OS3 card knows its last contact. The overview row says the same. */
   os3?: boolean;
+  /** The operator's Muse card knows its last contact. The overview row says the same. */
+  muse?: boolean;
 };
 
 /** What Cosmos last saw of OS3: connected only when the contact went through, else the failed step. */
@@ -26,6 +28,18 @@ type Os3Status =
   | "sign_in_expired"
   | "blocked"
   | "no_instance"
+  | "socket_refused"
+  | "unavailable"
+  | "dropped"
+  | "timed_out";
+
+/** What Cosmos last saw of Muse: connected only when the contact went through, else the failed step. */
+type MuseStatus =
+  | "not_configured"
+  | "untested"
+  | "connected"
+  | "pairing_expired"
+  | "no_vm"
   | "socket_refused"
   | "unavailable"
   | "dropped"
@@ -99,6 +113,17 @@ type IntegrationsView = {
     checked_at_ms: number | null;
     last_used_at_ms: number | null;
   };
+  muse?: {
+    enabled: boolean;
+    configured: boolean;
+    pairing_configured: boolean;
+    sdk_token_configured: boolean;
+    node_id: string | null;
+    status: MuseStatus;
+    muse_name: string | null;
+    checked_at_ms: number | null;
+    last_used_at_ms: number | null;
+  };
 };
 
 type IntegrationDraft = {
@@ -121,6 +146,7 @@ type IntegrationDraft = {
   azureRegion: string;
   azureVoice: string;
   os3Enabled: boolean;
+  museEnabled: boolean;
 };
 
 type SecretName =
@@ -133,7 +159,9 @@ type SecretName =
   | "azureKey"
   | "openFoodFactsUsername"
   | "openFoodFactsPassword"
-  | "os3SessionCookie";
+  | "os3SessionCookie"
+  | "musePairingJson"
+  | "museSdkToken";
 
 type SecretDraft = Record<SecretName, string | null>;
 
@@ -147,7 +175,8 @@ type IntegrationTestTarget =
   | "wolfram"
   | "speech"
   | "open_food_facts"
-  | "os3";
+  | "os3"
+  | "muse";
 
 type IntegrationTestView = { ok: boolean; message: string };
 
@@ -207,6 +236,13 @@ const SERVICES: readonly ServiceState[] = [
     optional: true,
     os3: true,
   },
+  {
+    name: "Muse (Meta)",
+    detail: "Optional requests to your Muse personal agent and gadgets",
+    ready: (status) => status.tools.some((tool) => tool.name === "ask_muse" && tool.live),
+    optional: true,
+    muse: true,
+  },
 ];
 
 const REQUIRED_SERVICES = SERVICES.filter((service) => !service.optional);
@@ -229,6 +265,8 @@ const EMPTY_SECRETS: SecretDraft = {
   openFoodFactsUsername: null,
   openFoodFactsPassword: null,
   os3SessionCookie: null,
+  musePairingJson: null,
+  museSdkToken: null,
 };
 
 function chip(status: AssistantStatus | undefined, ready: boolean, optional = false): {
@@ -306,6 +344,72 @@ function os3Summary(os3: IntegrationsView["os3"]): { tone: StatusTone; label: st
   }
 }
 
+const DEFAULT_MUSE_VIEW: NonNullable<IntegrationsView["muse"]> = {
+  enabled: false,
+  configured: false,
+  pairing_configured: false,
+  sdk_token_configured: false,
+  node_id: null,
+  status: "not_configured",
+  muse_name: null,
+  checked_at_ms: null,
+  last_used_at_ms: null,
+};
+
+/** The Muse card's chip and sentence for what the last contact showed. */
+function museSummary(muse: NonNullable<IntegrationsView["muse"]>): { tone: StatusTone; label: string; text: string } {
+  switch (muse.status) {
+    case "connected":
+      return {
+        tone: "live",
+        label: "Connected",
+        text: muse.muse_name ? `Connected as ${muse.muse_name}.` : "Connected.",
+      };
+    case "pairing_expired":
+      return {
+        tone: "degraded",
+        label: "Pairing expired",
+        text: "Device pairing expired or was unpaired. Pair again and paste a fresh pairing.json, then Test.",
+      };
+    case "no_vm":
+      return {
+        tone: "degraded",
+        label: "No VM",
+        text: "Muse accepted the pairing but returned no active VM. Test again in a moment.",
+      };
+    case "socket_refused":
+      return {
+        tone: "degraded",
+        label: "Connection refused",
+        text: "Muse accepted the pairing, but its Noise tunnel refused the connection. Test again in a moment.",
+      };
+    case "unavailable":
+      return {
+        tone: "degraded",
+        label: "Unavailable",
+        text: "Muse could not be reached the last time Cosmos tried. Test again in a moment.",
+      };
+    case "dropped":
+      return {
+        tone: "degraded",
+        label: "Connection dropped",
+        text: "The connection to Muse dropped during the last question. Test again, or ask again later.",
+      };
+    case "timed_out":
+      return {
+        tone: "degraded",
+        label: "Timed out",
+        text: "Muse did not respond in time the last time Cosmos tried. Test again in a moment.",
+      };
+    case "untested":
+      return { tone: "off", label: "Not tested", text: "Saved. Use Test to check the connection." };
+    default:
+      return muse.enabled
+        ? { tone: "off", label: "Needs setup", text: "Not configured. Paste pairing.json, then Test." }
+        : { tone: "off", label: "Optional", text: "Not configured. Turn on Use Muse to connect your Muse account." };
+  }
+}
+
 function formatWhen(ms: number): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(ms);
 }
@@ -327,6 +431,7 @@ function draftFrom(view: IntegrationsView): IntegrationDraft {
     azureRegion: view.speech.azure_region ?? "",
     azureVoice: view.speech.azure_voice,
     os3Enabled: view.os3.enabled,
+    museEnabled: view.muse?.enabled ?? false,
   };
 }
 
@@ -475,6 +580,8 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
   const [deviceCode, setDeviceCode] = useState<DeviceCode>();
   const [now, setNow] = useState(Date.now());
   const os3 = view && os3Summary(view.os3);
+  const museView = view?.muse ?? DEFAULT_MUSE_VIEW;
+  const muse = view && museSummary(museView);
 
   const load = useCallback(async (replaceDraft: boolean) => {
     const next = await responseJson<IntegrationsView>(await fetch("/api/admin/integrations", {
@@ -621,6 +728,11 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
         enabled: draft.os3Enabled,
         ...(secrets.os3SessionCookie === null ? {} : { session_cookie: secrets.os3SessionCookie }),
       },
+      muse: {
+        enabled: draft.museEnabled,
+        ...(secrets.musePairingJson === null ? {} : { pairing_json: secrets.musePairingJson }),
+        ...(secrets.museSdkToken === null ? {} : { sdk_token: secrets.museSdkToken }),
+      },
     };
   }
 
@@ -702,8 +814,8 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
     } finally {
       setTesting(undefined);
     }
-    // Cosmos records what the OS3 test saw. Show it on the card.
-    if (target === "os3") await load(false).catch(() => undefined);
+    // Cosmos records what the OS3 / Muse test saw. Show it on the card.
+    if (target === "os3" || target === "muse") await load(false).catch(() => undefined);
   }
 
   /** Switch the Pin to a saved profile at once. Unsaved edits in the other sections stay in the draft. */
@@ -896,7 +1008,9 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
         {SERVICES.map((service) => {
           const state = service.os3 && os3
             ? os3
-            : chip(status, Boolean(cosmos && status && service.ready(status)), service.optional);
+            : service.muse && muse
+              ? muse
+              : chip(status, Boolean(cosmos && status && service.ready(status)), service.optional);
           return (
             <div className={styles.settingRow} key={service.name}>
               <span>
@@ -919,7 +1033,7 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
           <strong>Operator access required</strong>
           <span>Your Luma administrator manages these connections. Your personal music accounts are in Music.</span>
         </div>
-      ) : loading || !draft || !view || !os3 ? (
+      ) : loading || !draft || !view || !os3 || !muse ? (
         message ? (
           /* A failed read leaves nothing to render. The message must not be
              trapped behind the loaded branch or the card spins forever. */
@@ -1254,6 +1368,58 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
               </ol>
             </div>
             <div className={styles.integrationTestActions}>{testControl("os3", "OS3", !draft.os3Enabled || !secretReady("os3SessionCookie", view.os3.session_cookie_configured))}</div>
+          </details>
+
+          <details className={styles.integrationGroup} aria-label="Muse (Meta)">
+            <summary className={styles.integrationIntro}>
+              <span><strong>Muse (Meta)</strong><small>Ask your Pin to talk to your Muse agent and gadgets.</small></span>
+              <span className={styles.integrationIntroActions}>
+                <StatusChip tone={muse.tone} label={muse.label} />
+              </span>
+            </summary>
+            <p className={styles.providerNote}>Say &ldquo;Ask Muse&hellip;&rdquo; or &ldquo;Tell Muse&hellip;&rdquo; on an unlocked Pin, or &ldquo;What did Muse find?&rdquo; to check on a conversation.</p>
+            <p className={styles.os3Status} data-testid="muse-status" data-status={museView.status} data-tone={muse.tone}>
+              <strong>{muse.text}</strong>
+              <span>
+                {museView.node_id ? `Paired device: ${museView.node_id}. ` : ""}
+                {museView.last_used_at_ms === null
+                  ? "The assistant has not asked Muse yet."
+                  : `Last used ${formatWhen(museView.last_used_at_ms)}.`}
+              </span>
+            </p>
+            <div className={styles.settingRow}>
+              <span>
+                <strong>Use Muse</strong>
+                <small>Lets your Pin reach your Muse account over Meta&rsquo;s Noise gadget protocol. Everyone using this Luma server can reach it. Available when your Pin is unlocked.</small>
+              </span>
+              <Switch checked={draft.museEnabled} ariaLabel="Use Muse" onChange={(museEnabled) => setDraft({ ...draft, museEnabled })} />
+            </div>
+            <SecretField
+              label="Muse pairing JSON"
+              detail="Contents of pairing.json from a paired Muse gadget (treat it like a password). Kept private on your server and never shown again."
+              configured={museView.pairing_configured}
+              value={secrets.musePairingJson}
+              onChange={(value) => secret("musePairingJson", value)}
+              onRemove={() => removeSecret("musePairingJson")}
+            />
+            <SecretField
+              label="Muse SDK token (optional)"
+              detail="Your mgst_… token from gadgets.muse.ai/settings/sdk-tokens, used when refreshing device tokens."
+              configured={museView.sdk_token_configured}
+              value={secrets.museSdkToken}
+              onChange={(value) => secret("museSdkToken", value)}
+              onRemove={() => removeSecret("museSdkToken")}
+            />
+            <div className={styles.os3Steps}>
+              <strong>Connect a Muse gadget</strong>
+              <ol>
+                <li>Get an SDK token at <a href="https://gadgets.muse.ai/settings/sdk-tokens" target="_blank" rel="noreferrer">gadgets.muse.ai/settings/sdk-tokens</a>.</li>
+                <li>Pair a Linux box or Raspberry Pi with the <a href="https://github.com/facebookincubator/muse-gadget-sdk/tree/main/linux" target="_blank" rel="noreferrer">Muse Gadget Linux SDK</a> (<em>Allow community devices</em> in the Muse app under <em>Settings &gt; Devices &gt; Developer mode</em>).</li>
+                <li>Copy the JSON from <code>/var/lib/musegadget/pairing.json</code> and paste it above.</li>
+                <li>Turn on <em>Use Muse</em>, optionally paste your SDK token, and choose <em>Test</em>.</li>
+              </ol>
+            </div>
+            <div className={styles.integrationTestActions}>{testControl("muse", "Muse", !draft.museEnabled || !secretReady("musePairingJson", museView.pairing_configured))}</div>
           </details>
 
           {message ? (

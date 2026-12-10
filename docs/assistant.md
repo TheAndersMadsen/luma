@@ -142,6 +142,23 @@ completes, so this is not streamed progress narration
 `LoadingMessageManager.onIntermediateAction`,
 `RespondActionHandler.handleAction`).
 
+## Muse
+
+The optional Muse tool (`ask_muse`) connects an unlocked Pin to the owner's
+Meta Muse agent (`gadgets.muse.ai`) inside the same bounded foreground run,
+using Meta's open-source `muse-gadget-sdk` Noise XX WebSocket protocol. When an
+unlocked wearer explicitly says "ask Muse", "tell Muse", "have Muse", "use Muse
+to", or "Muse, ...", both transports route directly to `ask_muse` as the
+argument-free first step with the stock interstitial ("Checking with Muse") and
+no wasted model step.
+
+Muse receives the wearer's own normalized request (up to 2,000 characters) with
+`device: "mcu-wearable"` for spoken-friendly replies, never model-authored
+arguments. Cosmos connects without sending `link.register` so other paired
+gadgets keep their registration, refreshes expired device tokens automatically,
+seals the retained `session_id` per account in the key directory, and closes
+the WebSocket before returning. See [Connect Meta Muse](../guides/providers/meta-muse.md).
+
 ## MCP servers
 
 MCP servers are an optional Luma extension, like OS3. The owner adds a server
