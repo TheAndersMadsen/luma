@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import * as z from "zod/mini";
 import { capturePageSchema } from "./contracts/captures";
-import { dashboardBodySchema } from "./contracts/dashboard";
+import { dashboardBodySchema, type DashboardBody } from "./contracts/dashboard";
 import { domainRecordSchemas, myDataOverviewEntrySchema, type DomainRecord } from "./contracts/events";
 import { healthInfoSchema, type HealthInfo } from "./contracts/health";
 import { pairedPinsSchema, passcodeViewSchema } from "./contracts/account";
@@ -67,22 +67,27 @@ async function fetchJson<T>(url: string, schema: z.ZodMiniType<T>): Promise<{ da
   };
 }
 
+export type DashboardQueryData = { data: DashboardBody } & SourceInfo;
+
 /**
- * Memories. The original polled this every 5s with a 1s stale time and no
- * refetch on focus, preserved here.
+ * Memories. Polls every 5s with a 1s stale time and refreshes when the tab
+ * regains focus so returning wearers never stare at stale tiles. Accepts
+ * server-fetched `initialData` from the App Router page to avoid a client
+ * loading waterfall on first render.
  *
  * Cosmos answers the whole aggregate in one read and decides how many records
  * each slot carries. Keeps the aggregate state: this view renders all five
  * parts at once, so "any one of these is a stand-in" is exactly what it needs.
  * `data.provenance` is there for a per-card sentence.
  */
-export function useDashboard() {
+export function useDashboard(initialData?: DashboardQueryData) {
   return useQuery({
     queryKey: ["memories-dashboard"],
     queryFn: () => fetchJson("/api/capture/memories", dashboardBodySchema),
+    initialData,
     refetchInterval: 5000,
     staleTime: 1000,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
   });
 }
 

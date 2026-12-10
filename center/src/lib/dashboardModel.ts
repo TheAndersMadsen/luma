@@ -1,0 +1,252 @@
+import type {
+  DashboardContent,
+  DashboardFilter,
+  DashboardPartKey,
+  DashboardProvenance,
+  DashboardTimelineItem,
+  DashboardViewMode,
+  TimelineDateBucket,
+  TimelineDateGroup,
+} from "./contracts/dashboard";
+import { albumTint, callDisplayName, isSealedEvent } from "./format";
+import { musicPresentation, musicProviderLabel } from "./musicActivityPresentation";
+
+export const DASHBOARD_PART_ORDER: readonly DashboardPartKey[] = [
+  "captures",
+  "notes",
+  "aiMic",
+  "music",
+  "calls",
+] as const;
+
+export const DASHBOARD_PART_LABELS: Readonly<Record<DashboardPartKey, string>> = {
+  captures: "Photos",
+  notes: "Notes",
+  aiMic: "Ai Mic",
+  music: "Music",
+  calls: "Calls",
+};
+
+export const DASHBOARD_FILTER_ORDER: readonly DashboardFilter[] = [
+  "all",
+  "captures",
+  "notes",
+  "aiMic",
+  "music",
+  "calls",
+] as const;
+
+export const DASHBOARD_FILTER_LABELS: Readonly<Record<DashboardFilter, string>> = {
+  all: "All",
+  captures: "Photos",
+  notes: "Notes",
+  aiMic: "Ai Mic",
+  music: "Music",
+  calls: "Calls",
+};
+
+export const DASHBOARD_SECTION_LINKS: Readonly<Record<DashboardPartKey, string>> = {
+  captures: "/captures",
+  notes: "/notes",
+  aiMic: "/my-data/ai-mic",
+  music: "/my-data/music",
+  calls: "/my-data/calls",
+};
+
+export type DashboardCategoryCounts = Readonly<Record<DashboardFilter, number>>;
+
+/** "Music", "Music and Calls", "Notes, Music and Calls". */
+export function formatPartNameList(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+export function partsInState(
+  provenance: DashboardProvenance | undefined,
+  state: "degraded" | "absent",
+): readonly string[] {
+  if (!provenance) return [];
+  return DASHBOARD_PART_ORDER
+    .filter((part) => provenance[part]?.state === state)
+    .map((part) => DASHBOARD_PART_LABELS[part]);
+}
+
+export function countDashboardItems(content: DashboardContent): DashboardCategoryCounts {
+  const captures = content.photos.length;
+  const notes = content.notes.length;
+  const aiMic = content.aiSessions.length;
+  const music = content.playTrackEvents.length;
+  const calls = content.phoneCalls.length;
+  return {
+    all: captures + notes + aiMic + music + calls,
+    captures,
+    notes,
+    aiMic,
+    music,
+    calls,
+  };
+}
+
+export function buildDashboardHref(view: DashboardViewMode, filter: DashboardFilter): string {
+  const params = new URLSearchParams();
+  if (view !== "grid") params.set("view", view);
+  if (filter !== "all") params.set("filter", filter);
+  const query = params.toString();
+  return query ? `/?${query}` : "/";
+}
+
+function toTime(value: string): number {
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
+export function buildMemoriesTimeline(
+  content: DashboardContent,
+  filter: DashboardFilter = "all",
+): readonly DashboardTimelineItem[] {
+  const items: DashboardTimelineItem[] = [];
+
+  if (filter === "all" || filter === "captures") {
+    for (const photo of content.photos) {
+      items.push({
+        kind: "capture",
+        filterKey: "captures",
+        id: `capture-${photo.uuid}`,
+        createdAt: photo.userCreatedAt,
+        href: `/captures/${photo.uuid}`,
+        title: photo.data.memoryType === "VIDEO" ? "Video" : "Photo",
+        uuid: photo.uuid,
+        frame: photo.data,
+        hasThumbnail: Boolean(photo.data.uploadComplete && (photo.data.thumbnailCount ?? 0) > 0),
+        bestFrameIndex: photo.data.bestFrameIndex ?? 0,
+      });
+    }
+  }
+
+  if (filter === "all" || filter === "aiMic") {
+    for (const session of content.aiSessions) {
+      const sealed = isSealedEvent(session);
+      items.push({
+        kind: "ai_mic",
+        filterKey: "aiMic",
+        id: `ai-mic-${session.uuid}`,
+        createdAt: session.userCreatedAt,
+        href: "/my-data/ai-mic",
+        title: sealed
+          ? "Encrypted request"
+          : session.data.eventData.request || "Ai Mic request",
+        response: sealed ? undefined : session.data.eventData.response || undefined,
+        sealed,
+      });
+    }
+  }
+
+  if (filter === "all" || filter === "notes") {
+    for (const note of content.notes) {
+      const sealed = Boolean(note.data.note.sealed);
+      items.push({
+        kind: "note",
+        filterKey: "notes",
+        id: `note-${note.uuid}`,
+        createdAt: note.userLastModified ?? note.userCreatedAt,
+        href: `/notes/${note.uuid}`,
+        title: sealed ? "Encrypted note" : note.data.note.title || "Note",
+        detail: sealed ? undefined : note.data.note.text || undefined,
+        sealed,
+      });
+    }
+  }
+
+  if (filter === "all" || filter === "music") {
+    for (const track of content.playTrackEvents) {
+      const sealed = isSealedEvent(track);
+      const { provider, artwork } = musicPresentation(track);
+      const e = track.data.eventData;
+      items.push({
+        kind: "music",
+        filterKey: "music",
+        id: `music-${track.uuid}`,
+        createdAt: track.userCreatedAt,
+        href: "/my-data/music",
+        title: sealed ? "Encrypted track" : e.trackTitle || "Track",
+        artist: sealed ? undefined : e.artistName || undefined,
+        provider,
+        providerLabel: musicProviderLabel(provider),
+        artwork,
+        tint: albumTint(e.albumArtHexcode),
+        sealed,
+      });
+    }
+  }
+
+  if (filter === "all" || filter === "calls") {
+    for (const call of content.phoneCalls) {
+      const sealed = isSealedEvent(call);
+      items.push({
+        kind: "call",
+        filterKey: "calls",
+        id: `call-${call.uuid}`,
+        createdAt: call.userCreatedAt,
+        href: "/my-data/calls",
+        // A sealed call arrives with no peers. It is not a call from "Unknown".
+        title: sealed ? "Encrypted call" : callDisplayName(call.data.eventData.peers?.[0]),
+        sealed,
+      });
+    }
+  }
+
+  return items.sort((left, right) => toTime(right.createdAt) - toTime(left.createdAt));
+}
+
+const BUCKET_LABELS: Readonly<Record<TimelineDateBucket, string>> = {
+  today: "Today",
+  yesterday: "Yesterday",
+  this_week: "This week",
+  earlier: "Earlier",
+};
+
+const BUCKET_ORDER: readonly TimelineDateBucket[] = [
+  "today",
+  "yesterday",
+  "this_week",
+  "earlier",
+] as const;
+
+function startOfLocalDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+export function classifyTimelineBucket(isoTimestamp: string, now: Date = new Date()): TimelineDateBucket {
+  const ts = toTime(isoTimestamp);
+  if (ts === 0) return "earlier";
+  const todayStart = startOfLocalDay(now);
+  const dayMs = 24 * 60 * 60 * 1000;
+  if (ts >= todayStart) return "today";
+  if (ts >= todayStart - dayMs) return "yesterday";
+  if (ts >= todayStart - 6 * dayMs) return "this_week";
+  return "earlier";
+}
+
+export function groupTimelineByDate(
+  items: readonly DashboardTimelineItem[],
+  now: Date = new Date(),
+): readonly TimelineDateGroup[] {
+  const grouped: Record<TimelineDateBucket, DashboardTimelineItem[]> = {
+    today: [],
+    yesterday: [],
+    this_week: [],
+    earlier: [],
+  };
+
+  for (const item of items) {
+    grouped[classifyTimelineBucket(item.createdAt, now)].push(item);
+  }
+
+  return BUCKET_ORDER
+    .filter((bucket) => grouped[bucket].length > 0)
+    .map((bucket) => ({
+      bucket,
+      label: BUCKET_LABELS[bucket],
+      items: grouped[bucket],
+    }));
+}

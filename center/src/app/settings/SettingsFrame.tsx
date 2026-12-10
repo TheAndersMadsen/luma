@@ -13,6 +13,7 @@ export function SettingsFrame({
   children,
   title,
   group,
+  description,
   backHref,
   backLabel,
   showAiMic = true,
@@ -21,6 +22,7 @@ export function SettingsFrame({
   children: React.ReactNode;
   title: string;
   group?: string;
+  description?: string;
   backHref: string;
   backLabel: string;
   showAiMic?: boolean;
@@ -29,22 +31,37 @@ export function SettingsFrame({
   return (
     <Shell showAiMic={showAiMic}>
       <div className={`${styles.sysLayout} ${overview ? styles.settingsOverview : ""}`}>
-        {!overview ? <aside className={styles.sysLayoutSidebar}>
-          <SettingsNav />
-        </aside> : null}
+        {!overview ? (
+          <aside className={styles.sysLayoutSidebar}>
+            <SettingsNav />
+          </aside>
+        ) : null}
 
         <div role="article" className={styles.article}>
           <header className={styles.settingsPageHeader}>
             <div className={styles.settingsPageHeaderLeftButton}>
-              <Link href={backHref} aria-label={backLabel}>
+              <Link href={backHref} aria-label={backLabel} title={backLabel}>
                 <span className={buttons.circularButton}>
                   <BackIcon size={20} />
                 </span>
               </Link>
             </div>
             <div className={styles.settingsPageHeaderTitleGroup}>
+              {!overview && group && group !== title ? (
+                <nav className={styles.settingsBreadcrumb} aria-label="Settings breadcrumb">
+                  <Link href="/settings" className={styles.settingsBreadcrumbLink}>
+                    Settings
+                  </Link>
+                  <span className={styles.settingsBreadcrumbSep} aria-hidden="true">
+                    /
+                  </span>
+                  <span className={styles.settingsPageHeaderSubtitle}>{group}</span>
+                </nav>
+              ) : null}
               <h1 className={styles.settingsPageHeaderTitle}>{title}</h1>
-              {group && group !== title ? <span className={styles.settingsPageHeaderSubtitle}>{group}</span> : null}
+              {!overview && description ? (
+                <p className={styles.settingsPageHeaderDescription}>{description}</p>
+              ) : null}
             </div>
           </header>
 
