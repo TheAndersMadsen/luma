@@ -23,12 +23,23 @@ still need setup start expanded. Choose **Save changes** to apply a draft.
 Testing a service also saves any pending changes first. Center warns you before
 you leave a page with an unsaved draft.
 
-- **Assistant:** choose an OpenAI-compatible API or a Codex subscription.
-  OpenAI-compatible covers OpenRouter, OpenAI, a compatible gateway, and a
-  self-hosted endpoint. Enter its base URL, API key, exact model ID, reasoning
-  effort, and response limit. For Codex, select **Codex subscription**, choose
-  **Connect Codex**, and finish the device-code sign-in on the linked browser
-  page. Cosmos runs the official Codex app server and refreshes that session.
+- **Assistant:** choose **OpenAI-compatible API**, **Anthropic API**, or a
+  **Codex subscription**, or pick a provider from **Quick setup** to prefill
+  the base URL and starter model for OpenRouter, OpenAI, Anthropic (Claude),
+  Google Gemini, Z.AI (GLM), xAI (Grok), DeepSeek, Mistral AI, Groq, Together
+  AI, Fireworks AI, Cerebras, Ollama (Local), LM Studio (Local), or Codex.
+  **Anthropic API** uses Anthropic's native Messages API (`x-api-key`,
+  `anthropic-version`, tool use, extended thinking, and base64 image vision).
+  OpenAI-compatible endpoints send `max_completion_tokens` and top-level
+  `reasoning_effort` for OpenAI GPT-5/o-series models and omit the API key
+  requirement for local/LAN endpoints such as Ollama and LM Studio.
+  **Test** checks text completion first (returning HTTP status guidance if a
+  key, URL, or model fails) and probes photo understanding separately so
+  text-only models succeed cleanly. Enter the base URL, API key, exact model
+  ID, reasoning effort, and response limit. For Codex, select **Codex
+  subscription**, choose **Connect Codex**, and finish the device-code sign-in
+  on the linked browser page. Cosmos runs the official Codex app server and
+  refreshes that session.
   A separate **Speed** selector can switch supported Codex models to Fast mode.
   Fast is about 1.5 times faster than Standard and uses more ChatGPT credits.
   The assistant's settings are kept as named **profiles**, each with its own

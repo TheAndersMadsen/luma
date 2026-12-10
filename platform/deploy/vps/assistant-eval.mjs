@@ -174,6 +174,18 @@ export const ASSISTANT_CASES = Object.freeze([
       "music-ranked-michael-jackson-best",
       "Look up the best songs by Michael Jackson and play the most popular.",
     ],
+    [
+      "music-polite-ranked-dr-dre",
+      "Can you play Dr. Dre’s most popular song?",
+    ],
+    [
+      "music-polite-put-on-ranked",
+      "Can you put on the most popular song by The Weeknd?",
+    ],
+    [
+      "music-latest-release",
+      "Play Taylor Swift’s latest song.",
+    ],
   ].map(([id, prompt]) => Object.freeze({
     id,
     prompt,
@@ -189,6 +201,18 @@ export const ASSISTANT_CASES = Object.freeze([
     simulateUnlockedPin: true,
     authenticatedWearer: true,
   })),
+  Object.freeze({
+    id: "music-mood-chill",
+    prompt: "Play some chill music.",
+    requiredActions: [],
+    requiredActionGroups: [["GenerateMusicPlaylist", "PlayMusic"]],
+    forbiddenActions: ["music_discover", "ask_online", "web_search", "Respond", "PlayFeaturedMusic"],
+    exactActionGroupCounts: [{ actions: ["GenerateMusicPlaylist", "PlayMusic"], count: 1 }],
+    route: "a1",
+    terminal: "device_action",
+    authenticatedWearer: true,
+    simulateUnlockedPin: true,
+  }),
   Object.freeze({
     id: "fresh-web-search",
     prompt: "What is the latest news in Denmark?",
@@ -901,7 +925,7 @@ export const ASSISTANT_CASES = Object.freeze([
       "messages-information-negative",
       "Tell me about text messages.",
       ["ComposeMessage", "CallPerson"],
-      /\b(?:message|text|SMS)\b/iu,
+      /\b(?:messages?|texts?|texting|SMS)\b/iu,
     ],
   ].map(([id, prompt, forbiddenActions, answerPattern]) => Object.freeze({
     id,

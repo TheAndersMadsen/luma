@@ -3703,18 +3703,55 @@ fn search_page_size(remaining: usize) -> usize {
     remaining.min(types::MAX_SEARCH_RESULTS)
 }
 
+fn spotify_field_value(value: &str) -> String {
+    let cleaned = value.replace('"', "").trim().to_owned();
+    if cleaned.chars().any(char::is_whitespace) {
+        format!("\"{cleaned}\"")
+    } else {
+        cleaned
+    }
+}
+
+fn strip_trailing_artist<'a>(primary: &'a str, secondary: &str) -> &'a str {
+    let primary_lower = primary.to_lowercase();
+    let secondary_lower = secondary.to_lowercase();
+    if primary_lower.len() > secondary_lower.len() && primary_lower.ends_with(&secondary_lower) {
+        let split = primary.len().saturating_sub(secondary.len());
+        if let Some(head) = primary.get(..split) {
+            if head.ends_with(char::is_whitespace) {
+                let trimmed = head.trim_end();
+                if !trimmed.is_empty() {
+                    return trimmed;
+                }
+            }
+        }
+    }
+    primary
+}
+
 fn build_search_query(request: &SpotifyQueryRequest) -> String {
     let primary = request.primary.as_deref().unwrap_or("").trim();
     let secondary = request.secondary.as_deref().unwrap_or("").trim();
     match request.kind.as_str() {
-        "artist" if !primary.is_empty() => format!("artist:{primary}"),
-        "album" if !primary.is_empty() => format!("album:{primary}"),
+        "artist" if !primary.is_empty() => format!("artist:{}", spotify_field_value(primary)),
+        "album" if !primary.is_empty() => format!("album:{}", spotify_field_value(primary)),
         "album_artist" if !primary.is_empty() && !secondary.is_empty() => {
-            format!("album:{primary} artist:{secondary}")
+            format!(
+                "album:{} artist:{}",
+                spotify_field_value(primary),
+                spotify_field_value(secondary)
+            )
         }
-        "genre" if !primary.is_empty() => format!("genre:{primary}"),
+        "genre" if !primary.is_empty() => format!("genre:{}", spotify_field_value(primary)),
         "featured" => "top hits".into(),
-        "top_hits" if !secondary.is_empty() => format!("{primary} artist:{secondary}"),
+        "top_hits" if !secondary.is_empty() => {
+            let track = strip_trailing_artist(primary, secondary);
+            if track.is_empty() {
+                format!("artist:{}", spotify_field_value(secondary))
+            } else {
+                format!("{track} artist:{}", spotify_field_value(secondary))
+            }
+        }
         _ => [primary, secondary]
             .into_iter()
             .filter(|value| !value.is_empty())

@@ -13,6 +13,8 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_OPENAI_MODEL: &str = "openai/gpt-5.6-luna";
+pub const DEFAULT_ANTHROPIC_BASE_URL: &str = "https://api.anthropic.com/v1";
+pub const DEFAULT_ANTHROPIC_MODEL: &str = "claude-sonnet-4-6";
 pub const DEFAULT_CODEX_MODEL: &str = "gpt-5.6-sol";
 pub const DEFAULT_AZURE_VOICE: &str = "en-US-AvaMultilingualNeural";
 const CONFIG_FILE: &str = "integrations.json";
@@ -42,6 +44,7 @@ pub enum AssistantProvider {
     #[default]
     #[serde(rename = "openai-compatible")]
     OpenAiCompatible,
+    Anthropic,
     CodexSubscription,
 }
 
@@ -109,11 +112,64 @@ impl Default for AssistantConfig {
     }
 }
 
+/// Whether `base_url` points at a local/LAN server (Ollama, LM Studio, local
+/// vLLM, Docker host) where an API key is optional. Remote hosts still require
+/// a saved key.
+pub fn assistant_allows_empty_api_key(base_url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(base_url.trim()) else {
+        return false;
+    };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host_lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    if matches!(
+        host_lower.as_str(),
+        "localhost" | "127.0.0.1" | "::1" | "host.docker.internal" | "ollama" | "lmstudio"
+    ) || host_lower.ends_with(".local")
+        || host_lower.ends_with(".localhost")
+    {
+        return true;
+    }
+    if let Ok(ip) = host_lower.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+            std::net::IpAddr::V6(v6) => v6.is_loopback(),
+        };
+    }
+    false
+}
+
+/// Whether `base_url` targets Anthropic's official Messages API host.
+pub fn is_anthropic_base_url(base_url: &str) -> bool {
+    reqwest::Url::parse(base_url.trim())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|host| host == "api.anthropic.com")
+}
+
 impl AssistantConfig {
+    pub fn effective_base_url(&self) -> &str {
+        if !self.base_url.trim().is_empty() {
+            self.base_url.trim()
+        } else if self.provider == AssistantProvider::Anthropic {
+            DEFAULT_ANTHROPIC_BASE_URL
+        } else {
+            ""
+        }
+    }
+
     pub fn configured(&self) -> bool {
         match self.provider {
             AssistantProvider::OpenAiCompatible => {
-                !self.base_url.is_empty() && self.api_key.is_some() && !self.model.is_empty()
+                !self.base_url.is_empty()
+                    && !self.model.is_empty()
+                    && (self.api_key.is_some() || assistant_allows_empty_api_key(&self.base_url))
+            }
+            AssistantProvider::Anthropic => {
+                let url = self.effective_base_url();
+                !self.model.is_empty()
+                    && (self.api_key.is_some() || assistant_allows_empty_api_key(url))
             }
             AssistantProvider::CodexSubscription => !self.model.is_empty(),
         }
@@ -421,14 +477,22 @@ impl IntegrationsConfig {
         config.assistant.provider =
             match value_from_environment("COSMOS_ASSISTANT_PROVIDER").as_deref() {
                 Some("codex-subscription") | Some("codex") => AssistantProvider::CodexSubscription,
+                Some("anthropic") | Some("claude") => AssistantProvider::Anthropic,
                 _ => AssistantProvider::OpenAiCompatible,
             };
         config.assistant.base_url =
-            value_from_environment("COSMOS_LLM_BASE_URL").unwrap_or_default();
+            value_from_environment("COSMOS_LLM_BASE_URL").unwrap_or_else(|| {
+                if config.assistant.provider == AssistantProvider::Anthropic {
+                    DEFAULT_ANTHROPIC_BASE_URL.to_owned()
+                } else {
+                    String::new()
+                }
+            });
         config.assistant.api_key = value_from_environment("COSMOS_LLM_API_KEY");
         config.assistant.model = value_from_environment("COSMOS_LLM_MODEL").unwrap_or_else(|| {
             match config.assistant.provider {
                 AssistantProvider::OpenAiCompatible => DEFAULT_OPENAI_MODEL,
+                AssistantProvider::Anthropic => DEFAULT_ANTHROPIC_MODEL,
                 AssistantProvider::CodexSubscription => DEFAULT_CODEX_MODEL,
             }
             .to_owned()
@@ -809,16 +873,21 @@ impl IntegrationStore {
         let value = match name {
             "COSMOS_ASSISTANT_PROVIDER" => Some(match config.assistant.provider {
                 AssistantProvider::OpenAiCompatible => "openai-compatible".to_owned(),
+                AssistantProvider::Anthropic => "anthropic".to_owned(),
                 AssistantProvider::CodexSubscription => "codex-subscription".to_owned(),
             }),
-            "COSMOS_LLM_BASE_URL" => (config.assistant.provider
-                == AssistantProvider::OpenAiCompatible)
-                .then(|| optional(&config.assistant.base_url))
-                .flatten(),
-            "COSMOS_LLM_API_KEY" => (config.assistant.provider
-                == AssistantProvider::OpenAiCompatible)
-                .then(|| config.assistant.api_key.clone())
-                .flatten(),
+            "COSMOS_LLM_BASE_URL" => matches!(
+                config.assistant.provider,
+                AssistantProvider::OpenAiCompatible | AssistantProvider::Anthropic
+            )
+            .then(|| optional(config.assistant.effective_base_url()))
+            .flatten(),
+            "COSMOS_LLM_API_KEY" => matches!(
+                config.assistant.provider,
+                AssistantProvider::OpenAiCompatible | AssistantProvider::Anthropic
+            )
+            .then(|| config.assistant.api_key.clone())
+            .flatten(),
             "COSMOS_LLM_MODEL" => optional(&config.assistant.model),
             "COSMOS_LLM_REASONING_EFFORT" => config.assistant.reasoning_effort.clone(),
             "COSMOS_LLM_MAX_TOKENS" => Some(config.assistant.max_tokens.to_string()),
@@ -931,9 +1000,22 @@ fn apply_update(
         if let Some(value) = update.provider {
             config.assistant.provider = value;
             if value == AssistantProvider::CodexSubscription
-                && config.assistant.model == DEFAULT_OPENAI_MODEL
+                && matches!(
+                    config.assistant.model.as_str(),
+                    DEFAULT_OPENAI_MODEL | DEFAULT_ANTHROPIC_MODEL
+                )
             {
                 config.assistant.model = DEFAULT_CODEX_MODEL.to_owned();
+            } else if value == AssistantProvider::Anthropic {
+                if config.assistant.base_url.trim().is_empty() {
+                    config.assistant.base_url = DEFAULT_ANTHROPIC_BASE_URL.to_owned();
+                }
+                if matches!(
+                    config.assistant.model.as_str(),
+                    DEFAULT_OPENAI_MODEL | DEFAULT_CODEX_MODEL
+                ) {
+                    config.assistant.model = DEFAULT_ANTHROPIC_MODEL.to_owned();
+                }
             }
         }
         if let Some(value) = update.base_url {
@@ -1127,13 +1209,20 @@ fn update_secret(target: &mut Option<String>, update: Option<String>) {
     }
 }
 
+fn normalize_assistant_base_url(value: &str) -> String {
+    let mut url = value.trim().trim_end_matches('/').to_owned();
+    for suffix in ["/chat/completions", "/messages"] {
+        if url.len() > suffix.len() && url[url.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+        {
+            url.truncate(url.len() - suffix.len());
+            url = url.trim_end_matches('/').to_owned();
+        }
+    }
+    url
+}
+
 fn normalize(config: &mut IntegrationsConfig) {
-    config.assistant.base_url = config
-        .assistant
-        .base_url
-        .trim()
-        .trim_end_matches('/')
-        .to_owned();
+    config.assistant.base_url = normalize_assistant_base_url(&config.assistant.base_url);
     config.assistant.model = config.assistant.model.trim().to_owned();
     config.assistant.instructions = config.assistant.instructions.trim().to_owned();
     config.assistant.reasoning_effort = config
@@ -1143,7 +1232,7 @@ fn normalize(config: &mut IntegrationsConfig) {
         .and_then(|value| optional(&value.to_ascii_lowercase()));
     for profile in &mut config.assistant.profiles {
         profile.name = profile.name.trim().to_owned();
-        profile.base_url = profile.base_url.trim().trim_end_matches('/').to_owned();
+        profile.base_url = normalize_assistant_base_url(&profile.base_url);
         profile.model = profile.model.trim().to_owned();
         profile.reasoning_effort = profile
             .reasoning_effort
@@ -1301,7 +1390,7 @@ fn validate_assistant(settings: &AssistantProfile) -> Result<(), IntegrationErro
     }
     if let Some(effort) = settings.reasoning_effort.as_deref() {
         let supported = match settings.provider {
-            AssistantProvider::OpenAiCompatible => {
+            AssistantProvider::OpenAiCompatible | AssistantProvider::Anthropic => {
                 matches!(effort, "minimal" | "low" | "medium" | "high" | "xhigh")
             }
             AssistantProvider::CodexSubscription => {
@@ -1862,5 +1951,56 @@ mod tests {
         let stored: IntegrationsConfig = serde_json::from_str(before).unwrap();
         assert!(stored.assistant.profiles.is_empty());
         assert!(!serde_json::to_string(&stored).unwrap().contains("profiles"));
+    }
+
+    #[test]
+    fn anthropic_and_local_keyless_providers_validate_and_normalize() {
+        // Anthropic provider serializes cleanly and uses its default base URL when omitted.
+        let mut config = IntegrationsConfig::default();
+        apply_update(
+            &mut config,
+            IntegrationsUpdate {
+                assistant: Some(AssistantUpdate {
+                    provider: Some(AssistantProvider::Anthropic),
+                    base_url: Some("https://api.anthropic.com/v1/messages/".to_owned()),
+                    api_key: Some("sk-ant-test".to_owned()),
+                    model: Some("claude-sonnet-4-6".to_owned()),
+                    reasoning_effort: Some("low".to_owned()),
+                    ..AssistantUpdate::default()
+                }),
+                ..IntegrationsUpdate::default()
+            },
+        )
+        .unwrap();
+        normalize(&mut config);
+        validate(&config).unwrap();
+        assert_eq!(config.assistant.provider, AssistantProvider::Anthropic);
+        assert_eq!(config.assistant.base_url, "https://api.anthropic.com/v1");
+        assert!(config.assistant.configured());
+        assert!(
+            serde_json::to_string(&config.assistant)
+                .unwrap()
+                .contains("\"provider\":\"anthropic\"")
+        );
+
+        // Local/loopback OpenAI-compatible URLs (Ollama, LM Studio) work without an API key,
+        // while remote endpoints still require one.
+        let mut local = IntegrationsConfig::default();
+        local.assistant.provider = AssistantProvider::OpenAiCompatible;
+        local.assistant.base_url =
+            "http://host.docker.internal:11434/v1/chat/completions".to_owned();
+        local.assistant.model = "qwen3:8b".to_owned();
+        local.assistant.api_key = None;
+        normalize(&mut local);
+        validate(&local).unwrap();
+        assert_eq!(
+            local.assistant.base_url,
+            "http://host.docker.internal:11434/v1"
+        );
+        assert!(local.assistant.configured());
+
+        let mut remote = local.clone();
+        remote.assistant.base_url = "https://api.openai.com/v1".to_owned();
+        assert!(!remote.assistant.configured());
     }
 }

@@ -45,7 +45,234 @@ type MuseStatus =
   | "dropped"
   | "timed_out";
 
-type AssistantProvider = "openai-compatible" | "codex-subscription";
+type AssistantProvider = "openai-compatible" | "anthropic" | "codex-subscription";
+
+type ProviderPreset = {
+  id: string;
+  group: "cloud" | "local" | "subscription";
+  label: string;
+  profileName: string;
+  provider: AssistantProvider;
+  baseUrl: string;
+  model: string;
+  detail: string;
+  hosts: readonly string[];
+};
+
+const PROVIDER_PRESETS: readonly ProviderPreset[] = [
+  {
+    id: "openrouter",
+    group: "cloud",
+    label: "OpenRouter (multi-model)",
+    profileName: "OpenRouter",
+    provider: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "openai/gpt-5.4",
+    detail: "One key for OpenAI, Claude, Gemini, GLM, and open models.",
+    hosts: ["openrouter.ai"],
+  },
+  {
+    id: "openai",
+    group: "cloud",
+    label: "OpenAI (GPT-5 / o4)",
+    profileName: "OpenAI",
+    provider: "openai-compatible",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-5.4",
+    detail: "Direct OpenAI API (GPT-5, o4-mini, GPT-4.1).",
+    hosts: ["api.openai.com"],
+  },
+  {
+    id: "anthropic",
+    group: "cloud",
+    label: "Anthropic (Claude)",
+    profileName: "Anthropic",
+    provider: "anthropic",
+    baseUrl: "https://api.anthropic.com/v1",
+    model: "claude-sonnet-4-6",
+    detail: "Direct Anthropic Messages API (Claude Sonnet, Opus, Haiku).",
+    hosts: ["api.anthropic.com"],
+  },
+  {
+    id: "gemini",
+    group: "cloud",
+    label: "Google Gemini",
+    profileName: "Google Gemini",
+    provider: "openai-compatible",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+    detail: "Google AI Studio Gemini OpenAI-compatible API.",
+    hosts: ["generativelanguage.googleapis.com"],
+  },
+  {
+    id: "zai",
+    group: "cloud",
+    label: "Z.AI (GLM)",
+    profileName: "Z.AI GLM",
+    provider: "openai-compatible",
+    baseUrl: "https://api.z.ai/api/paas/v4",
+    model: "glm-5.4",
+    detail: "Z.AI API for GLM models (use /api/coding/paas/v4 for Coding Plan).",
+    hosts: ["api.z.ai", "open.bigmodel.cn"],
+  },
+  {
+    id: "xai",
+    group: "cloud",
+    label: "xAI (Grok)",
+    profileName: "xAI Grok",
+    provider: "openai-compatible",
+    baseUrl: "https://api.x.ai/v1",
+    model: "grok-4",
+    detail: "Direct xAI API for Grok models.",
+    hosts: ["api.x.ai"],
+  },
+  {
+    id: "deepseek",
+    group: "cloud",
+    label: "DeepSeek",
+    profileName: "DeepSeek",
+    provider: "openai-compatible",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    detail: "Direct DeepSeek API (deepseek-chat or deepseek-reasoner).",
+    hosts: ["api.deepseek.com"],
+  },
+  {
+    id: "mistral",
+    group: "cloud",
+    label: "Mistral AI",
+    profileName: "Mistral",
+    provider: "openai-compatible",
+    baseUrl: "https://api.mistral.ai/v1",
+    model: "mistral-large-latest",
+    detail: "Direct Mistral AI API.",
+    hosts: ["api.mistral.ai"],
+  },
+  {
+    id: "groq",
+    group: "cloud",
+    label: "Groq",
+    profileName: "Groq",
+    provider: "openai-compatible",
+    baseUrl: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
+    detail: "Fast Groq inference (text-only models are supported).",
+    hosts: ["api.groq.com"],
+  },
+  {
+    id: "together",
+    group: "cloud",
+    label: "Together AI",
+    profileName: "Together AI",
+    provider: "openai-compatible",
+    baseUrl: "https://api.together.xyz/v1",
+    model: "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8",
+    detail: "Together AI hosted open-weight models.",
+    hosts: ["api.together.xyz"],
+  },
+  {
+    id: "fireworks",
+    group: "cloud",
+    label: "Fireworks AI",
+    profileName: "Fireworks AI",
+    provider: "openai-compatible",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    model: "accounts/fireworks/models/llama4-maverick-instruct-basic",
+    detail: "Fireworks AI hosted open-weight models.",
+    hosts: ["api.fireworks.ai"],
+  },
+  {
+    id: "cerebras",
+    group: "cloud",
+    label: "Cerebras",
+    profileName: "Cerebras",
+    provider: "openai-compatible",
+    baseUrl: "https://api.cerebras.ai/v1",
+    model: "llama-3.3-70b",
+    detail: "Fast Cerebras inference.",
+    hosts: ["api.cerebras.ai"],
+  },
+  {
+    id: "ollama",
+    group: "local",
+    label: "Ollama (Local)",
+    profileName: "Ollama",
+    provider: "openai-compatible",
+    baseUrl: "http://host.docker.internal:11434/v1",
+    model: "qwen3:8b",
+    detail: "Self-hosted local Ollama server — no API key required.",
+    hosts: [],
+  },
+  {
+    id: "lmstudio",
+    group: "local",
+    label: "LM Studio (Local)",
+    profileName: "LM Studio",
+    provider: "openai-compatible",
+    baseUrl: "http://host.docker.internal:1234/v1",
+    model: "local-model",
+    detail: "Local LM Studio server — no API key required.",
+    hosts: [],
+  },
+  {
+    id: "codex",
+    group: "subscription",
+    label: "Codex (ChatGPT subscription)",
+    profileName: "Codex",
+    provider: "codex-subscription",
+    baseUrl: "",
+    model: "gpt-5.6-sol",
+    detail: "Use your ChatGPT subscription without an API key.",
+    hosts: [],
+  },
+];
+
+const PRESET_PROFILE_NAMES = new Set(PROVIDER_PRESETS.map((preset) => preset.profileName));
+
+function isLocalAssistantUrl(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    const host = url.hostname.replace(/^\[|\]$/gu, "").toLowerCase();
+    if (
+      host === "localhost"
+      || host === "127.0.0.1"
+      || host === "::1"
+      || host === "host.docker.internal"
+      || host === "ollama"
+      || host === "lmstudio"
+      || host.endsWith(".local")
+      || host.endsWith(".localhost")
+    ) {
+      return true;
+    }
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host);
+    if (!ipv4) return false;
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+  } catch {
+    return false;
+  }
+}
+
+function detectProviderPreset(provider: AssistantProvider, baseUrl: string): string {
+  if (provider === "codex-subscription") return "codex";
+  const trimmed = baseUrl.trim();
+  if (provider === "anthropic" && trimmed === "") return "anthropic";
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const port = parsed.port;
+    if (isLocalAssistantUrl(trimmed)) {
+      if (port === "11434") return "ollama";
+      if (port === "1234") return "lmstudio";
+    }
+    const matched = PROVIDER_PRESETS.find((preset) => preset.hosts.includes(host));
+    if (matched) return matched.id;
+  } catch {
+    // Incomplete or custom URL stays on Custom.
+  }
+  return "";
+}
 
 /** A saved assistant profile: its settings and whether it holds a key, never the key. */
 type AssistantProfileView = {
@@ -1147,38 +1374,124 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
               </div>
             ) : null}
             <div className={styles.integrationField}>
-              <label htmlFor="assistant-provider"><strong>Provider</strong><small>OpenAI-compatible API or a Codex subscription.</small></label>
+              <label htmlFor="assistant-preset">
+                <strong>Quick setup</strong>
+                <small>
+                  {PROVIDER_PRESETS.find((preset) => preset.id === detectProviderPreset(draft.provider, draft.baseUrl))?.detail
+                    ?? "Pick a popular provider to fill its URL and starter model, or configure a custom endpoint below."}
+                </small>
+              </label>
+              <select
+                id="assistant-preset"
+                className={styles.providerSelect}
+                value={detectProviderPreset(draft.provider, draft.baseUrl)}
+                onChange={(event) => {
+                  const preset = PROVIDER_PRESETS.find((item) => item.id === event.target.value);
+                  if (!preset) return;
+                  const reasoningEffort = preset.provider === "codex-subscription" && draft.reasoningEffort === "minimal"
+                    ? "low"
+                    : preset.provider !== "codex-subscription" && ["max", "ultra"].includes(draft.reasoningEffort)
+                      ? ""
+                      : draft.reasoningEffort;
+                  const currentName = draft.profileName.trim();
+                  const shouldSuggestName = draft.newProfile
+                    && (currentName === "" || PRESET_PROFILE_NAMES.has(currentName))
+                    && !view.assistant.profiles.some((saved) => saved.name === preset.profileName);
+                  setDraft({
+                    ...draft,
+                    provider: preset.provider,
+                    baseUrl: preset.baseUrl,
+                    model: preset.model,
+                    reasoningEffort,
+                    ...(shouldSuggestName ? { profileName: preset.profileName } : {}),
+                  });
+                }}
+              >
+                <option value="">Custom endpoint</option>
+                <optgroup label="Cloud APIs">
+                  {PROVIDER_PRESETS.filter((preset) => preset.group === "cloud").map((preset) => (
+                    <option key={preset.id} value={preset.id}>{preset.label}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Local &amp; self-hosted">
+                  {PROVIDER_PRESETS.filter((preset) => preset.group === "local").map((preset) => (
+                    <option key={preset.id} value={preset.id}>{preset.label}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Subscriptions">
+                  {PROVIDER_PRESETS.filter((preset) => preset.group === "subscription").map((preset) => (
+                    <option key={preset.id} value={preset.id}>{preset.label}</option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+            <div className={styles.integrationField}>
+              <label htmlFor="assistant-provider"><strong>Provider</strong><small>OpenAI-compatible API, Anthropic API, or a Codex subscription.</small></label>
               <select
                 id="assistant-provider"
                 className={styles.providerSelect}
                 value={draft.provider}
                 onChange={(event) => {
                   const provider = event.target.value as AssistantProvider;
-                  const model = provider === "codex-subscription" && draft.model === "openai/gpt-5.6-luna"
-                    ? "gpt-5.6-sol"
-                    : provider === "openai-compatible" && draft.model === "gpt-5.6-sol"
-                      ? "openai/gpt-5.6-luna"
-                      : draft.model;
+                  const defaultModels = ["openai/gpt-5.6-luna", "gpt-5.6-sol", "claude-sonnet-4-6"];
+                  const model = defaultModels.includes(draft.model)
+                    ? provider === "codex-subscription"
+                      ? "gpt-5.6-sol"
+                      : provider === "anthropic"
+                        ? "claude-sonnet-4-6"
+                        : "openai/gpt-5.6-luna"
+                    : draft.model;
+                  const baseUrl = provider === "anthropic" && draft.baseUrl.trim() === ""
+                    ? "https://api.anthropic.com/v1"
+                    : draft.baseUrl;
                   const reasoningEffort = provider === "codex-subscription" && draft.reasoningEffort === "minimal"
                     ? "low"
-                    : provider === "openai-compatible" && ["max", "ultra"].includes(draft.reasoningEffort)
+                    : provider !== "codex-subscription" && ["max", "ultra"].includes(draft.reasoningEffort)
                       ? ""
                       : draft.reasoningEffort;
-                  setDraft({ ...draft, provider, model, reasoningEffort });
+                  setDraft({ ...draft, provider, baseUrl, model, reasoningEffort });
                 }}
               >
                 <option value="openai-compatible">OpenAI-compatible API</option>
+                <option value="anthropic">Anthropic API</option>
                 <option value="codex-subscription">Codex subscription</option>
               </select>
             </div>
 
-            {draft.provider === "openai-compatible" ? (
+            {draft.provider === "openai-compatible" || draft.provider === "anthropic" ? (
               <>
                 <div className={styles.integrationField}>
-                  <label htmlFor="assistant-base-url"><strong>API base URL</strong><small>For example, https://openrouter.ai/api/v1</small></label>
-                  <input id="assistant-base-url" className={styles.integrationInput} type="url" value={draft.baseUrl} placeholder="https://openrouter.ai/api/v1" onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })} />
+                  <label htmlFor="assistant-base-url">
+                    <strong>API base URL</strong>
+                    <small>
+                      {draft.provider === "anthropic"
+                        ? "Defaults to https://api.anthropic.com/v1 when left blank."
+                        : "For example, https://openrouter.ai/api/v1 or http://host.docker.internal:11434/v1"}
+                    </small>
+                  </label>
+                  <input
+                    id="assistant-base-url"
+                    className={styles.integrationInput}
+                    type="url"
+                    value={draft.baseUrl}
+                    placeholder={draft.provider === "anthropic" ? "https://api.anthropic.com/v1" : "https://openrouter.ai/api/v1"}
+                    onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })}
+                  />
                 </div>
-                <SecretField label="API key" detail="Kept on your server. Never sent to the Pin." configured={assistantKeyConfigured} value={secrets.assistantApiKey} onChange={(value) => secret("assistantApiKey", value)} onRemove={() => removeSecret("assistantApiKey")} />
+                <SecretField
+                  label="API key"
+                  detail={
+                    draft.provider === "anthropic"
+                      ? "Your Anthropic API key (sk-ant-…). Kept on your server. Never sent to the Pin."
+                      : isLocalAssistantUrl(draft.baseUrl)
+                        ? "Optional for local servers like Ollama or LM Studio. Kept on your server."
+                        : "Kept on your server. Never sent to the Pin."
+                  }
+                  configured={assistantKeyConfigured}
+                  value={secrets.assistantApiKey}
+                  onChange={(value) => secret("assistantApiKey", value)}
+                  onRemove={() => removeSecret("assistantApiKey")}
+                />
               </>
             ) : (
               <div className={styles.codexConnect}>
@@ -1266,7 +1579,9 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
                 "Assistant",
                 !profileSavable || !draft.model.trim() || (draft.provider === "codex-subscription"
                   ? !view.assistant.codex.connected
-                  : !draft.baseUrl.trim() || !secretReady("assistantApiKey", assistantKeyConfigured)),
+                  : draft.provider === "anthropic"
+                    ? !secretReady("assistantApiKey", assistantKeyConfigured) && !isLocalAssistantUrl(draft.baseUrl)
+                    : !draft.baseUrl.trim() || (!secretReady("assistantApiKey", assistantKeyConfigured) && !isLocalAssistantUrl(draft.baseUrl))),
               )}
               <button
                 className={styles.primaryButton}

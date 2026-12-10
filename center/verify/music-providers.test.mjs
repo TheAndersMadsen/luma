@@ -2834,3 +2834,120 @@ test("TIDAL abandoned re-sign-in preserves a dispatched credential rotation", as
   assert.equal((await accounts.readMusicAccountRecord(subject)).tidal.credentials.access_token, "generated-rotated-token");
   assert.deepEqual(result.items, []);
 });
+
+test("YouTube top_hits deduplicates repeated artist names and artist/playlist queries fall back to song search", async (t) => {
+  cosmosAccounts(t);
+  const subject = "youtube-dedup-and-fallbacks";
+  cosmosWearer(`U:${subject}`).accounts = { youtube_music: youtubeLink() };
+  const originalCreate = Innertube.create;
+  t.after(() => { Innertube.create = originalCreate; });
+  const queries = [];
+  Innertube.create = async () => ({
+    music: {
+      search: async (query, options) => {
+        queries.push({ query, type: options?.type });
+        if (options?.type === "song") {
+          return {
+            songs: {
+              contents: [{
+                id: "6f8gDL-wPN8",
+                title: "One Dance",
+                artists: [{ name: "Drake" }],
+                duration: { seconds: 173 },
+              }],
+            },
+          };
+        }
+        if (options?.type === "artist") {
+          return { artists: { contents: [{ id: "UCartistfixture" }] } };
+        }
+        if (options?.type === "playlist") {
+          return { playlists: { contents: [] } };
+        }
+        return {};
+      },
+      getArtist: async () => ({
+        getAllSongs: async () => { throw new Error("no songs endpoint"); },
+      }),
+    },
+  });
+
+  // Stock PlayMusic(Artist + Track) sends primary="{Track} {Artist}" and secondary="{Artist}".
+  const topHits = await youtube.queryYoutubeMusic(subject, {
+    kind: "top_hits",
+    primary: "One Dance Drake",
+    secondary: "Drake",
+    limit: 5,
+  });
+  assert.equal(topHits.length, 1);
+  assert.equal(queries[0].query, "One Dance Drake");
+
+  // Artist whose getAllSongs() fails should fall back to song search instead of returning [].
+  const artistTracks = await youtube.queryYoutubeMusic(subject, {
+    kind: "artist",
+    primary: "Coldplay",
+    limit: 5,
+  });
+  assert.equal(artistTracks.length, 1);
+  assert.ok(queries.some((q) => q.query === "Coldplay" && q.type === "song"));
+
+  // Genre/playlist with empty playlist search falls back to song search instead of returning [].
+  const genreTracks = await youtube.queryYoutubeMusic(subject, {
+    kind: "genre",
+    primary: "chill",
+    limit: 5,
+  });
+  assert.equal(genreTracks.length, 1);
+  assert.ok(queries.some((q) => q.query === "chill" && q.type === "song"));
+});
+
+test("TIDAL top_hits deduplicates repeated artist names and falls back to tracks when topHits has no tracks", async (t) => {
+  cosmosAccounts(t);
+  environment(t, "TIDAL_CLIENT_ID", "tidal-client-id");
+  const subject = "tidal-top-hits-fallback";
+  await accounts.updateMusicAccountRecord(subject, () => ({
+    tidal: {
+      credentials: {
+        access_token: "tidal-access-token",
+        refresh_token: "tidal-refresh-token",
+        expires_at: Date.now() + 60 * 60_000,
+        country_code: "US",
+      },
+    },
+  }));
+  const queries = [];
+  useProviderFetch(t, async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === "/v2/searchResults") {
+      const include = url.searchParams.get("include");
+      queries.push({ query: url.searchParams.get("filter[query]"), include });
+      if (include === "topHits") {
+        // topHits returned an artist instead of tracks, so track IDs are empty.
+        return Response.json({
+          data: [{ type: "searchResults", id: "q", relationships: { topHits: { data: [{ type: "artists", id: "a1" }] } } }],
+        });
+      }
+      return Response.json({
+        data: [{ type: "searchResults", id: "q", relationships: { tracks: { data: [{ type: "tracks", id: "t1" }] } } }],
+      });
+    }
+    if (url.pathname === "/v2/tracks") {
+      return Response.json({
+        data: [{ type: "tracks", id: "t1", attributes: { title: "One Dance", duration: "PT2M53S" } }],
+      });
+    }
+    throw new Error(`unexpected TIDAL request: ${url}`);
+  });
+
+  const tracks = await tidal.queryTidal(subject, {
+    kind: "top_hits",
+    primary: "One Dance Drake",
+    secondary: "Drake",
+    limit: 5,
+  });
+  assert.deepEqual(tracks.map((track) => track.id), ["tidal:t1"]);
+  assert.deepEqual(queries, [
+    { query: "One Dance Drake", include: "topHits" },
+    { query: "One Dance Drake", include: "tracks" },
+  ]);
+});

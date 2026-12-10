@@ -665,10 +665,16 @@ function queryText(request: {
   primary?: string;
   secondary?: string;
 }): string {
-  return [request.primary, request.secondary]
-    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-    .join(" ")
-    .trim();
+  const primary = typeof request.primary === "string" ? request.primary.trim() : "";
+  const secondary = typeof request.secondary === "string" ? request.secondary.trim() : "";
+  if (!primary) return secondary;
+  if (!secondary) return primary;
+  // Stock MediaManagerPlayMediaResolver.java:40 passes primary="{Track} {Artist}"
+  // alongside secondary="{Artist}" for top_hits; avoid duplicating the artist name.
+  if (primary.toLowerCase().includes(secondary.toLowerCase())) {
+    return primary;
+  }
+  return `${primary} ${secondary}`;
 }
 
 function collectionTracks(
@@ -811,23 +817,38 @@ async function runYoutubeQuery(
     });
     signal?.throwIfAborted();
     const id = firstBrowseId(result[`${collection.searchType}s`]?.contents);
-    if (!id) return [];
-    if (collection.loader === "album") {
-      return collectionTracks(
-        (await client.music.getAlbum(id)).contents,
-        limit,
-      );
+    if (id) {
+      if (collection.loader === "album") {
+        return collectionTracks(
+          (await client.music.getAlbum(id)).contents,
+          limit,
+        );
+      }
+      if (collection.loader === "playlist") {
+        const playlistTracks = collectionTracks(
+          (await client.music.getPlaylist(id)).contents,
+          limit,
+        );
+        if (playlistTracks.length > 0) return playlistTracks;
+      } else {
+        const artist = await client.music.getArtist(id);
+        signal?.throwIfAborted();
+        try {
+          const songs = await artist.getAllSongs();
+          const artistTracks = collectionTracks(songs?.contents, limit);
+          if (artistTracks.length > 0) return artistTracks;
+        } catch {
+          // Some artists lack a separate "See all songs" browse endpoint; fall back to song search.
+        }
+      }
+    } else if (collection.loader === "album") {
+      return [];
     }
-    if (collection.loader === "playlist") {
-      return collectionTracks(
-        (await client.music.getPlaylist(id)).contents,
-        limit,
-      );
-    }
-    const artist = await client.music.getArtist(id);
+    // Fall back to direct song search when an artist or playlist/genre browse
+    // returns empty so Pin playback requests do not silently fail.
     signal?.throwIfAborted();
-    const songs = await artist.getAllSongs();
-    return collectionTracks(songs?.contents, limit);
+    const fallback = await client.music.search(query, { type: "song" });
+    return collectionTracks(fallback.songs?.contents, limit);
   }
   const result = await client.music.search(query, { type: "song" });
   return collectionTracks(result.songs?.contents, limit);

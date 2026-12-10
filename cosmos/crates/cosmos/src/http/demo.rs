@@ -6,7 +6,8 @@ use super::*;
 pub(super) async fn demo_status(State(state): State<HttpState>) -> Json<DemoStatus> {
     let config = state.integrations.snapshot();
     let assistant = match config.assistant.provider {
-        crate::integrations::AssistantProvider::OpenAiCompatible => config.assistant.configured(),
+        crate::integrations::AssistantProvider::OpenAiCompatible
+        | crate::integrations::AssistantProvider::Anthropic => config.assistant.configured(),
         crate::integrations::AssistantProvider::CodexSubscription => {
             config.assistant.configured()
                 && crate::assistant::codex_app_server::account_status()

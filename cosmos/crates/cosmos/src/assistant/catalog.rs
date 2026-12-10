@@ -88,6 +88,9 @@ pub fn system_prompt() -> &'static str {
      the wearer asks about what is in front of them right now — what you see, \
      what this is, what something says, or to look at, read, or describe \
      something — call it with their question and answer from what it reports. \
+     Do not call `UnderstandScene` for vague, past-tense, or conversational \
+     remarks that do not ask you to look right now (for example, \"what was \
+     that thing?\"); ask one short clarifying question instead. \
      `CapturePhotograph` only saves a photo to their gallery and shows you \
      nothing, so use it only when they want a picture kept. If you have neither \
      `UnderstandScene` nor a camera result for the request, say briefly that you \
@@ -748,9 +751,11 @@ const DEVICE_TOOL_SET: &[(&str, &str)] = &[
     ),
     (
         "UnderstandScene",
-        "Look through the pin's camera at what is in front of the wearer and answer their \
-         question about it: what you see, what something is, what it says, or what to do with \
-         it. Question is the wearer's question in their own words.",
+        "Look through the pin's camera at what is in front of the wearer right now and answer \
+         their question about it: what you see, what this is, what something says, or to look at \
+         or describe something visible now. Do not call for vague or past-tense remarks that do \
+         not ask you to look right now; ask a short clarifying question instead. Question is the \
+         wearer's question in their own words.",
     ),
     (
         "ExplainFailure",
@@ -778,10 +783,19 @@ const DEVICE_TOOL_SET: &[(&str, &str)] = &[
     // --- contacts / communication -----------------------------------------
     ("CreateContact", "Create a new contact."),
     ("OpenContacts", "Open the contacts experience."),
-    ("CallPerson", "Place a phone call to a contact."),
+    (
+        "CallPerson",
+        "Place a phone call directly to a contact by name or phone number. Pass the person's \
+         name directly in To; the pin resolves contacts itself, so do not look them up in \
+         Contacts first.",
+    ),
     ("EndCall", "End the call in progress."),
     ("AcceptCall", "Answer the incoming call."),
-    ("ComposeMessage", "Compose a message to a contact."),
+    (
+        "ComposeMessage",
+        "Compose a message directly to a contact by name or phone number. Pass the person's \
+         name directly in To without looking them up in Contacts first.",
+    ),
     ("DisplayMessages", "Show the wearer's messages."),
     ("MessageSearch", "Search the wearer's messages."),
     // --- music -------------------------------------------------------------
@@ -804,7 +818,9 @@ const DEVICE_TOOL_SET: &[(&str, &str)] = &[
     ("PlayFavoriteTracks", "Play the wearer's favorite tracks."),
     (
         "GenerateMusicPlaylist",
-        "Build a new playlist matching a description; never use for an existing playlist.",
+        "Play a generated mix matching a mood, activity, or vibe (such as chill music, study \
+         music, or music for running). Does not modify saved playlists; never use for a named \
+         existing playlist.",
     ),
     // --- capture -----------------------------------------------------------
     (
@@ -905,7 +921,9 @@ const DEVICE_TOOL_SET: &[(&str, &str)] = &[
     // inherited `Request` slot. The sub-agent resolves the concrete action.
     (
         "Contacts",
-        "Look something up in the wearer's contacts, or change them. Put the request in Request.",
+        "Look something up in the wearer's contacts, or change them (not needed before \
+         CallPerson or ComposeMessage, which resolve contact names directly). Put the request in \
+         Request.",
     ),
     (
         "Timer",

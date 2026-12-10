@@ -1191,3 +1191,43 @@ fn internal_control_requires_loopback_and_exact_private_token() {
         Some(&token)
     ));
 }
+
+#[test]
+fn spotify_search_query_quotes_multi_word_fields_and_deduplicates_top_hits_artist() {
+    let make = |kind: &str, primary: Option<&str>, secondary: Option<&str>| SpotifyQueryRequest {
+        kind: kind.to_owned(),
+        primary: primary.map(str::to_owned),
+        secondary: secondary.map(str::to_owned),
+        ids: Vec::new(),
+        limit: 10,
+    };
+
+    assert_eq!(
+        build_search_query(&make("artist", Some("Michael Jackson"), None)),
+        r#"artist:"Michael Jackson""#
+    );
+    assert_eq!(
+        build_search_query(&make(
+            "album_artist",
+            Some("Dark Side of the Moon"),
+            Some("Pink Floyd")
+        )),
+        r#"album:"Dark Side of the Moon" artist:"Pink Floyd""#
+    );
+    assert_eq!(
+        build_search_query(&make(
+            "top_hits",
+            Some("Billie Jean Michael Jackson"),
+            Some("Michael Jackson")
+        )),
+        r#"Billie Jean artist:"Michael Jackson""#
+    );
+    assert_eq!(
+        build_search_query(&make("top_hits", Some("One Dance"), Some("Drake"))),
+        "One Dance artist:Drake"
+    );
+    assert_eq!(
+        build_search_query(&make("genre", Some("hip hop"), None)),
+        r#"genre:"hip hop""#
+    );
+}

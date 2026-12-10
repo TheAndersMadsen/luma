@@ -26,9 +26,12 @@ pub struct MusicDiscoveryRequest {
     #[serde(default)]
     pub title: Option<String>,
     pub criterion: String,
-    #[serde(default = "current_timeframe")]
+    #[serde(
+        default = "current_timeframe",
+        deserialize_with = "deserialize_timeframe"
+    )]
     pub timeframe: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_year")]
     pub year: Option<u16>,
     #[serde(default)]
     pub context: Option<String>,
@@ -36,6 +39,53 @@ pub struct MusicDiscoveryRequest {
 
 fn current_timeframe() -> String {
     "current".to_owned()
+}
+
+fn deserialize_timeframe<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    let trimmed = raw.as_deref().map(str::trim).unwrap_or_default();
+    if trimmed.is_empty() {
+        return Ok(current_timeframe());
+    }
+    let normalized = trimmed.to_ascii_lowercase().replace(['-', ' '], "_");
+    Ok(match normalized.as_str() {
+        "all_time" | "alltime" | "ever" | "any" => "all_time".to_owned(),
+        "recent" | "latest" | "newest" => "recent".to_owned(),
+        "current" | "now" | "today" => "current".to_owned(),
+        _ => normalized,
+    })
+}
+
+fn deserialize_optional_year<'de, D>(deserializer: D) -> Result<Option<u16>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum YearInput {
+        Number(u64),
+        Text(String),
+    }
+
+    match Option::<YearInput>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(YearInput::Number(value)) => u16::try_from(value)
+            .map(Some)
+            .map_err(|_| serde::de::Error::custom("year out of range")),
+        Some(YearInput::Text(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            trimmed
+                .parse::<u16>()
+                .map(Some)
+                .map_err(|_| serde::de::Error::custom("invalid year"))
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -606,13 +656,44 @@ fn center_refusal(status: u16) -> MusicDiscoveryError {
     }
 }
 
+fn fold_diacritic(character: char) -> char {
+    match character {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' | 'đ' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+        'ĥ' | 'ħ' => 'h',
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
+        'ĵ' => 'j',
+        'ķ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ŗ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' => 's',
+        'ţ' | 'ť' | 'ŧ' => 't',
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ŵ' => 'w',
+        'ý' | 'ÿ' | 'ŷ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        other => other,
+    }
+}
+
 fn normalized(value: &str) -> String {
-    value
+    // Collapse apostrophes inside words ("God's" -> "Gods") and dotted
+    // single-letter initialisms ("D.R.E." -> "DRE") before splitting so
+    // catalog punctuation variants match the official title cleanly.
+    let collapsed = collapse_dotted_initialisms(value);
+    collapsed
         .chars()
         .flat_map(char::to_lowercase)
+        .filter(|character| !matches!(character, '\'' | '’' | '‘' | '`'))
         .map(|character| {
-            if character.is_alphanumeric() {
-                character
+            let folded = fold_diacritic(character);
+            if folded.is_alphanumeric() {
+                folded
             } else {
                 ' '
             }
@@ -623,9 +704,159 @@ fn normalized(value: &str) -> String {
         .join(" ")
 }
 
+fn collapse_dotted_initialisms(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let chars: Vec<char> = value.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        // Match sequences like "D.R.E." or "N.W.A." (2+ single-letter dot groups)
+        // without joining regular abbreviations like "Dr. Dre".
+        if chars[index].is_alphabetic()
+            && index + 1 < chars.len()
+            && chars[index + 1] == '.'
+            && (index == 0 || !chars[index - 1].is_alphanumeric())
+        {
+            let mut end = index;
+            let mut letters = String::new();
+            while end + 1 < chars.len() && chars[end].is_alphabetic() && chars[end + 1] == '.' {
+                letters.push(chars[end]);
+                end += 2;
+            }
+            if end < chars.len()
+                && chars[end].is_alphabetic()
+                && (end + 1 == chars.len() || !chars[end + 1].is_alphanumeric())
+            {
+                letters.push(chars[end]);
+                end += 1;
+            }
+            if letters.chars().count() >= 2 {
+                out.push_str(&letters);
+                index = end;
+                continue;
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
+}
+
+/// Whether a parenthetical, bracketed, or dashed catalog qualifier is a benign
+/// studio/release tag rather than an alternate recording (never strip remixes,
+/// live sets, karaoke, instrumental, acoustic, or cover versions).
+fn is_benign_edition_tag(tag: &str) -> bool {
+    let tag = normalized(tag);
+    if tag.is_empty() {
+        return true;
+    }
+    let words: Vec<&str> = tag.split_whitespace().collect();
+    if words.is_empty() {
+        return true;
+    }
+    if matches!(words[0], "feat" | "featuring" | "ft" | "with") {
+        return true;
+    }
+    let disallowed = [
+        "remix",
+        "live",
+        "karaoke",
+        "instrumental",
+        "acoustic",
+        "cover",
+        "tribute",
+        "slowed",
+        "sped",
+        "nightcore",
+        "mashup",
+        "demo",
+        "unplugged",
+        "orchestral",
+        "acapella",
+        "cappella",
+        "reprise",
+    ];
+    if words.iter().any(|word| disallowed.contains(word)) {
+        return false;
+    }
+    const ALLOWED_WORDS: &[&str] = &[
+        "remaster",
+        "remastered",
+        "single",
+        "album",
+        "radio",
+        "edit",
+        "version",
+        "explicit",
+        "clean",
+        "official",
+        "audio",
+        "video",
+        "music",
+        "lyric",
+        "lyrics",
+        "bonus",
+        "track",
+        "deluxe",
+        "edition",
+        "mono",
+        "stereo",
+        "original",
+        "mix",
+        "hd",
+        "hq",
+        "4k",
+        "anniversary",
+        "expanded",
+        "standard",
+        "digital",
+        "from",
+        "the",
+    ];
+    words.iter().all(|word| {
+        ALLOWED_WORDS.contains(word)
+            || (word.len() == 4
+                && word.bytes().all(|b| b.is_ascii_digit())
+                && (1900..=2100).contains(&word.parse::<u16>().unwrap_or(0)))
+    })
+}
+
+fn strip_benign_title_suffixes(value: &str) -> String {
+    let mut current = value.trim().to_owned();
+    loop {
+        let before = current.clone();
+        // Strip trailing parenthetical (...) or bracketed [...] benign tags.
+        for (open, close) in [('(', ')'), ('[', ']')] {
+            if let Some(trimmed) = current.strip_suffix(close)
+                && let Some(start) = trimmed.rfind(open)
+            {
+                let inside = &trimmed[start + 1..];
+                let head = trimmed[..start].trim_end();
+                if !head.is_empty() && is_benign_edition_tag(inside) {
+                    current = head.to_owned();
+                }
+            }
+        }
+        // Strip trailing " - Remastered 2011" / " - Single Version" suffixes.
+        for sep in [" - ", " – ", " — "] {
+            if let Some(idx) = current.rfind(sep) {
+                let head = current[..idx].trim_end();
+                let tail = current[idx + sep.len()..].trim();
+                if !head.is_empty() && is_benign_edition_tag(tail) {
+                    current = head.to_owned();
+                }
+            }
+        }
+        if current == before {
+            break;
+        }
+    }
+    current
+}
+
 fn normalized_title(value: &str) -> String {
-    let value = normalized(value);
-    [" feat ", " featuring "]
+    let stripped = strip_benign_title_suffixes(value);
+    let value = normalized(&stripped);
+    [" feat ", " featuring ", " ft "]
         .into_iter()
         .find_map(|marker| {
             value
@@ -633,6 +864,19 @@ fn normalized_title(value: &str) -> String {
                 .map(|(title, _)| title.trim().to_owned())
         })
         .unwrap_or(value)
+}
+
+fn clean_provider_artist(artist: &str) -> String {
+    let trimmed = artist.trim();
+    for suffix in [" - Topic", " – Topic", " — Topic"] {
+        if let Some(head) = trimmed.strip_suffix(suffix) {
+            let head = head.trim();
+            if !head.is_empty() {
+                return head.to_owned();
+            }
+        }
+    }
+    trimmed.to_owned()
 }
 
 fn artist_credit_parts(value: &str) -> Vec<String> {
@@ -646,6 +890,7 @@ fn artist_credit_parts(value: &str) -> Vec<String> {
         " and ",
         " & ",
         " x ",
+        ", ",
     ];
     let mut remaining = value;
     let mut parts = Vec::new();
@@ -683,33 +928,37 @@ fn grounded_provider_artist(
     provider_title: &str,
     provider_artists: &[String],
 ) -> Option<String> {
-    let expected_normalized = normalized(expected);
-    if let Some(artist) = provider_artists
+    let cleaned_artists: Vec<(String, String)> = provider_artists
         .iter()
-        .find(|artist| normalized(artist) == expected_normalized)
+        .map(|artist| {
+            let clean = clean_provider_artist(artist);
+            let norm = normalized(&clean);
+            (clean, norm)
+        })
+        .collect();
+    let expected_normalized = normalized(expected);
+    if let Some((clean, _)) = cleaned_artists
+        .iter()
+        .find(|(_, norm)| norm == &expected_normalized)
     {
-        return Some(artist.clone());
+        return Some(clean.clone());
     }
     let credits = artist_credit_parts(expected);
-    if credits.len() < 2
-        || provider_artists
-            .first()
-            .is_none_or(|artist| normalized(artist) != credits[0])
-    {
+    if credits.len() < 2 {
         return None;
     }
-    let title = normalized(provider_title);
-    let artists = provider_artists
+    let primary_match = cleaned_artists
         .iter()
-        .map(|artist| normalized(artist))
-        .collect::<Vec<_>>();
+        .find(|(_, norm)| norm == &credits[0])
+        .map(|(clean, _)| clean.clone())?;
+    let title = normalized(provider_title);
     credits[1..]
         .iter()
         .all(|credit| {
-            artists.iter().any(|artist| artist == credit)
+            cleaned_artists.iter().any(|(_, norm)| norm == credit)
                 || contains_normalized_phrase(&title, credit)
         })
-        .then(|| provider_artists[0].clone())
+        .then_some(primary_match)
 }
 
 fn grounded_candidate(
@@ -799,4 +1048,140 @@ pub fn failure(observation: &str) -> Option<MusicDiscoveryError> {
 /// constant, never text carried in the observation.
 pub fn spoken_failure(observation: &str) -> Option<&'static str> {
     failure(observation).map(MusicDiscoveryError::observation)
+}
+
+#[cfg(test)]
+mod discovery_grounding_tests {
+    use super::*;
+
+    fn candidate(title: &str, artist: &str) -> Candidate {
+        Candidate {
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+            release_year: 2000,
+            rationale: "most popular".to_owned(),
+            support: 100,
+            sources: Vec::new(),
+        }
+    }
+
+    fn catalog(title: &str, artists: &[&str]) -> CenterCatalogResponse {
+        CenterCatalogResponse {
+            provider: MusicProvider::YoutubeMusic,
+            ranking_provenance: "not_ranked".to_owned(),
+            items: vec![CenterTrack {
+                title: title.to_owned(),
+                artists: artists.iter().map(|artist| (*artist).to_owned()).collect(),
+            }],
+        }
+    }
+
+    #[test]
+    fn request_deserialization_normalizes_timeframe_and_string_year() {
+        let parsed: MusicDiscoveryRequest = serde_json::from_str(
+            r#"{"artist":"Drake","title":"Started From the Bottom","criterion":"most controversial","timeframe":"All-Time","year":"2013"}"#,
+        )
+        .expect("stringified year and hyphenated timeframe should parse");
+        assert_eq!(parsed.year, Some(2013));
+        assert_eq!(parsed.timeframe, "all_time");
+        assert!(validate_verification_request(&parsed).is_ok());
+
+        let blank_year: MusicDiscoveryRequest = serde_json::from_str(
+            r#"{"artist":"Queen","title":"Bohemian Rhapsody","criterion":"most popular","timeframe":"all time","year":""}"#,
+        )
+        .expect("blank string year and spaced timeframe should parse");
+        assert_eq!(blank_year.year, None);
+        assert_eq!(blank_year.timeframe, "all_time");
+        assert!(validate_verification_request(&blank_year).is_ok());
+    }
+
+    #[test]
+    fn grounding_handles_remasters_editions_acronyms_diacritics_and_topic_channels() {
+        let cases = [
+            (
+                "Bohemian Rhapsody",
+                "Queen",
+                "Bohemian Rhapsody - Remastered 2011",
+                &["Queen"][..],
+                "Queen",
+            ),
+            (
+                "Hotel California",
+                "Eagles",
+                "Hotel California (2013 Remaster)",
+                &["Eagles"][..],
+                "Eagles",
+            ),
+            (
+                "Still D.R.E.",
+                "Dr. Dre",
+                "Still DRE (ft. Snoop Dogg)",
+                &["Dr. Dre - Topic", "Snoop Dogg"][..],
+                "Dr. Dre",
+            ),
+            (
+                "God's Plan",
+                "Drake",
+                "Gods Plan (Explicit) [Official Audio]",
+                &["Drake"][..],
+                "Drake",
+            ),
+            (
+                "Crazy in Love",
+                "Beyonce",
+                "Crazy in Love (Single Version)",
+                &["Beyoncé", "JAY-Z"][..],
+                "Beyoncé",
+            ),
+            (
+                "One Dance",
+                "Drake, WizKid, Kyla",
+                "One Dance",
+                &["Drake", "WizKid", "Kyla"][..],
+                "Drake",
+            ),
+            (
+                "Ya Hit",
+                "Drake",
+                "Ya Hit (feat. Drake & Travis Scott)",
+                &["Loe Shimmy", "Drake", "Travis Scott"][..],
+                "Drake",
+            ),
+        ];
+
+        for (req_title, req_artist, cat_title, cat_artists, expected_artist) in cases {
+            let grounded = grounded_candidate(
+                &candidate(req_title, req_artist),
+                catalog(cat_title, cat_artists),
+                "foreground_agent_web",
+            )
+            .unwrap_or_else(|err| {
+                panic!("expected match for ({req_title:?}, {req_artist:?}) vs ({cat_title:?}, {cat_artists:?}): {err:?}")
+            });
+            assert_eq!(grounded.artist, expected_artist);
+        }
+    }
+
+    #[test]
+    fn grounding_rejects_remixes_live_karaoke_and_instrumental_mismatches() {
+        for cat_title in [
+            "Bohemian Rhapsody (Karaoke Version)",
+            "Bohemian Rhapsody (Live at Wembley)",
+            "Bohemian Rhapsody (Instrumental)",
+            "Bohemian Rhapsody (Club Remix)",
+            "Bohemian Rhapsody (Acoustic Cover)",
+            "Don't Stop Me Now",
+        ] {
+            let result = grounded_candidate(
+                &candidate("Bohemian Rhapsody", "Queen"),
+                catalog(cat_title, &["Queen"]),
+                "foreground_agent_web",
+            );
+            assert_eq!(
+                result,
+                Err(MusicDiscoveryError::ProviderNoMatch),
+                "must reject non-studio or mismatched track: {cat_title:?}"
+            );
+        }
+    }
 }

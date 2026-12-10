@@ -1269,6 +1269,45 @@ fn enforce_grounded_location_read(
     response
 }
 
+/// Rewrite a selection-less `PlayMusic` call to `PlayFeaturedMusic`.
+///
+/// Stock `PlayMusicActionHandler` asks "What do you want to hear?" when none
+/// of `Track`, `Artist`, `Album`, `Genre`, or `Playlist` is supplied. When a
+/// model emits `PlayMusic({})` (or only `Option: "shuffle"`) for an open-ended
+/// playback request, sending `PlayFeaturedMusic` starts playback immediately.
+fn enforce_empty_play_music(tools: &[ToolDef], mut response: ChatResponse) -> ChatResponse {
+    if !tools.iter().any(|tool| tool.name == "PlayFeaturedMusic") {
+        return response;
+    }
+    let is_empty_play_music = |call: &ToolCall| {
+        if call.name != "PlayMusic" {
+            return false;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
+            return true;
+        };
+        ["Track", "Artist", "Album", "Genre", "Playlist"]
+            .iter()
+            .all(|slot| {
+                value
+                    .get(*slot)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .is_none_or(str::is_empty)
+            })
+    };
+    if response.tool_call.as_ref().is_some_and(is_empty_play_music) {
+        response.content = None;
+        response.tool_call = Some(ToolCall {
+            name: "PlayFeaturedMusic".to_owned(),
+            arguments: "{}".to_owned(),
+        });
+        response.extra_tool_calls.clear();
+        tracing::info!("empty PlayMusic normalized to PlayFeaturedMusic");
+    }
+    response
+}
+
 fn enforce_explicit_retrieval(
     messages: &[ChatMessage],
     tools: &[ToolDef],
@@ -1288,13 +1327,16 @@ fn enforce_explicit_retrieval(
                 enforce_explicit_lookup(
                     messages,
                     tools,
-                    enforce_unstarted_music_playback(
-                        messages,
+                    enforce_empty_play_music(
                         tools,
-                        enforce_existing_playlist_playback(
+                        enforce_unstarted_music_playback(
                             messages,
                             tools,
-                            enforce_explicit_web_search(messages, tools, response),
+                            enforce_existing_playlist_playback(
+                                messages,
+                                tools,
+                                enforce_explicit_web_search(messages, tools, response),
+                            ),
                         ),
                     ),
                 ),
@@ -1358,9 +1400,15 @@ impl ChatModel for ConfiguredChatModel {
         let config = crate::integrations::active().snapshot().assistant;
         let configured = config.configured();
         let provider = match config.provider {
+            crate::integrations::AssistantProvider::OpenAiCompatible
+                if configured && crate::integrations::is_anthropic_base_url(&config.base_url) =>
+            {
+                "anthropic"
+            }
             crate::integrations::AssistantProvider::OpenAiCompatible if configured => {
                 "openai_compatible"
             }
+            crate::integrations::AssistantProvider::Anthropic if configured => "anthropic",
             crate::integrations::AssistantProvider::CodexSubscription if configured => {
                 "codex_subscription"
             }
@@ -1399,10 +1447,36 @@ impl ChatModel for ConfiguredChatModel {
         let tools = tools.as_slice();
         let config = crate::integrations::active().snapshot().assistant;
         match config.provider {
+            crate::integrations::AssistantProvider::Anthropic if config.configured() => {
+                let base_url = config.effective_base_url().to_owned();
+                AnthropicChatModel::with_options(
+                    base_url,
+                    config.api_key.unwrap_or_default(),
+                    config.model,
+                    (config.max_tokens != 0).then_some(config.max_tokens),
+                    config.reasoning_effort,
+                )
+                .complete(messages, tools)
+                .await
+            }
+            crate::integrations::AssistantProvider::OpenAiCompatible
+                if config.configured()
+                    && crate::integrations::is_anthropic_base_url(&config.base_url) =>
+            {
+                AnthropicChatModel::with_options(
+                    config.base_url,
+                    config.api_key.unwrap_or_default(),
+                    config.model,
+                    (config.max_tokens != 0).then_some(config.max_tokens),
+                    config.reasoning_effort,
+                )
+                .complete(messages, tools)
+                .await
+            }
             crate::integrations::AssistantProvider::OpenAiCompatible if config.configured() => {
                 OpenAiChatModel::with_options(
                     config.base_url,
-                    config.api_key.expect("configured API provider has a key"),
+                    config.api_key.unwrap_or_default(),
                     config.model,
                     (config.max_tokens != 0).then_some(config.max_tokens),
                     config.reasoning_effort,
@@ -1732,17 +1806,71 @@ struct RequestControls {
 /// deterministic weather answered) matches both. INFERRED: that this was the
 /// refusal in that report, and that a direct Anthropic-compatible endpoint
 /// derives its budget the same way.
+pub(crate) fn chat_completions_url(base_url: &str) -> String {
+    let mut trimmed = base_url.trim().trim_end_matches('/');
+    const SUFFIX: &str = "/chat/completions";
+    if trimmed.len() > SUFFIX.len()
+        && trimmed[trimmed.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
+    {
+        trimmed = trimmed[..trimmed.len() - SUFFIX.len()].trim_end_matches('/');
+    }
+    format!("{trimmed}/chat/completions")
+}
+
+pub(crate) fn anthropic_messages_url(base_url: &str) -> String {
+    let mut trimmed = base_url.trim().trim_end_matches('/');
+    const SUFFIX: &str = "/messages";
+    if trimmed.len() > SUFFIX.len()
+        && trimmed[trimmed.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
+    {
+        trimmed = trimmed[..trimmed.len() - SUFFIX.len()].trim_end_matches('/');
+    }
+    if let Ok(parsed) = reqwest::Url::parse(trimmed)
+        && matches!(parsed.path(), "" | "/")
+    {
+        return format!("{trimmed}/v1/messages");
+    }
+    format!("{trimmed}/messages")
+}
+
+fn is_openrouter_url(base_url: &str) -> bool {
+    reqwest::Url::parse(base_url.trim())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|host| host == "openrouter.ai" || host.ends_with(".openrouter.ai"))
+}
+
+/// Official OpenAI reasoning/GPT-5 models reject `max_tokens` with HTTP 400
+/// and require `max_completion_tokens` instead.
+pub(crate) fn uses_max_completion_tokens(base_url: &str, model: &str) -> bool {
+    let is_openai = reqwest::Url::parse(base_url.trim())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|host| host == "api.openai.com");
+    if !is_openai {
+        return false;
+    }
+    let normalized = model.trim().to_ascii_lowercase();
+    let bare = normalized.strip_prefix("openai/").unwrap_or(&normalized);
+    bare.starts_with("gpt-5")
+        || bare.starts_with("o1")
+        || bare.starts_with("o3")
+        || bare.starts_with("o4")
+}
+
 fn request_controls(
     model: &str,
     reasoning_effort: Option<&str>,
     max_tokens: Option<u32>,
     force_tool: bool,
 ) -> RequestControls {
-    let claude_thinking =
-        reasoning_effort.is_some() && model.to_ascii_lowercase().contains("claude");
+    let lowered = model.to_ascii_lowercase();
+    let claude_thinking = reasoning_effort.is_some() && lowered.contains("claude");
+    let tool_choice_incompatible =
+        lowered.contains("deepseek-reasoner") || lowered == "o1" || lowered.starts_with("o1-");
     if !claude_thinking {
         return RequestControls {
-            tool_choice: force_tool.then_some("required"),
+            tool_choice: (force_tool && !tool_choice_incompatible).then_some("required"),
             max_tokens,
         };
     }
@@ -1778,15 +1906,52 @@ struct ChatReq<'a> {
     tool_choice: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens: Option<u32>,
-    /// OpenRouter/OpenAI shape: `{"reasoning": {"effort": "low"}}`. Omitted
-    /// entirely when unset, a provider that does not know the field rejects the
-    /// whole request rather than ignoring it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_completion_tokens: Option<u32>,
+    /// OpenRouter shape: `{"reasoning": {"effort": "low"}}`. Sent only to
+    /// OpenRouter; direct OpenAI, Gemini, xAI, Groq, and local servers use
+    /// top-level `reasoning_effort` instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     reasoning: Option<WireReasoning<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'a str>,
 }
 #[derive(Serialize)]
 struct WireReasoning<'a> {
     effort: &'a str,
+}
+
+fn build_openai_chat_request<'a>(
+    base_url: &str,
+    model: &'a str,
+    max_tokens: Option<u32>,
+    reasoning_effort: Option<&'a str>,
+    messages: &[ChatMessage],
+    tools: &'a [ToolDef],
+) -> ChatReq<'a> {
+    let msgs = wire_messages(messages);
+    let controls = request_controls(
+        model,
+        reasoning_effort,
+        max_tokens,
+        explicit_playback_requires_tool(messages, tools),
+    );
+    let completion_tokens = uses_max_completion_tokens(base_url, model);
+    let openrouter = is_openrouter_url(base_url);
+    ChatReq {
+        model,
+        messages: msgs,
+        tools: wire_tools(tools),
+        tool_choice: controls.tool_choice,
+        max_tokens: (!completion_tokens)
+            .then_some(controls.max_tokens)
+            .flatten(),
+        max_completion_tokens: completion_tokens.then_some(controls.max_tokens).flatten(),
+        reasoning: openrouter
+            .then(|| reasoning_effort.map(|effort| WireReasoning { effort }))
+            .flatten(),
+        reasoning_effort: (!openrouter).then_some(reasoning_effort).flatten(),
+    }
 }
 #[derive(Serialize)]
 pub(super) struct WireMsg {
@@ -1939,15 +2104,56 @@ struct ChatResp {
 struct Choice {
     message: RespMsg,
 }
+
+fn deserialize_optional_content<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(text)) => Some(text),
+        Some(serde_json::Value::Array(parts)) => {
+            let text = parts
+                .iter()
+                .filter_map(|part| part.get("text").and_then(serde_json::Value::as_str))
+                .collect::<Vec<_>>()
+                .join("");
+            (!text.is_empty()).then_some(text)
+        }
+        _ => None,
+    })
+}
+
+fn deserialize_tool_calls<'de, D>(deserializer: D) -> Result<Vec<RespToolCall>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<Vec<RespToolCall>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+fn deserialize_tool_arguments<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match value {
+        None | Some(serde_json::Value::Null) => "{}".to_owned(),
+        Some(serde_json::Value::String(text)) => text,
+        Some(other) => other.to_string(),
+    })
+}
+
 #[derive(Deserialize)]
 struct RespMsg {
+    #[serde(default, deserialize_with = "deserialize_optional_content")]
     content: Option<String>,
     /// Some OpenAI-compatible endpoints expose the model's rationale here
-    /// (`reasoning` on OpenRouter, `reasoning_content` on Z.AI/DeepSeek/vLLM).
-    /// When present it becomes `SynapseActionContent.thought`.
-    #[serde(default, alias = "reasoning_content")]
+    /// (`reasoning` on OpenRouter, `reasoning_content` on Z.AI/DeepSeek/vLLM,
+    /// `thinking` on Ollama). When present it becomes `SynapseActionContent.thought`.
+    #[serde(default, alias = "reasoning_content", alias = "thinking")]
     reasoning: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_tool_calls")]
     tool_calls: Vec<RespToolCall>,
 }
 #[derive(Deserialize)]
@@ -1957,8 +2163,9 @@ struct RespToolCall {
 #[derive(Deserialize)]
 struct RespFn {
     name: String,
-    /// Some endpoints omit this entirely for a zero-parameter function.
-    #[serde(default)]
+    /// Some endpoints omit this entirely, send null, or send a JSON object
+    /// instead of a stringified JSON object.
+    #[serde(default, deserialize_with = "deserialize_tool_arguments")]
     arguments: String,
 }
 
@@ -1983,14 +2190,15 @@ impl OpenAiChatModel {
     /// engine's per-step timeout, which also counts the run's remaining
     /// budget, stays the bound that actually ends it.
     fn request(&self, body: &ChatReq<'_>) -> reqwest::RequestBuilder {
-        self.client
-            .post(format!(
-                "{}/chat/completions",
-                self.base_url.trim_end_matches('/')
-            ))
-            .bearer_auth(&self.api_key)
+        let mut req = self
+            .client
+            .post(chat_completions_url(&self.base_url))
             .timeout(super::runtime::MODEL_STEP_LIMIT)
-            .json(body)
+            .json(body);
+        if !self.api_key.trim().is_empty() {
+            req = req.bearer_auth(&self.api_key);
+        }
+        req
     }
 }
 
@@ -2013,24 +2221,14 @@ impl ChatModel for OpenAiChatModel {
         messages: &[ChatMessage],
         tools: &[ToolDef],
     ) -> Result<ChatResponse, LlmError> {
-        let msgs = wire_messages(messages);
-        let controls = request_controls(
+        let body = build_openai_chat_request(
+            &self.base_url,
             &self.model,
-            self.reasoning_effort.as_deref(),
             self.max_tokens,
-            explicit_playback_requires_tool(messages, tools),
+            self.reasoning_effort.as_deref(),
+            messages,
+            tools,
         );
-        let body = ChatReq {
-            model: &self.model,
-            messages: msgs,
-            tools: wire_tools(tools),
-            tool_choice: controls.tool_choice,
-            max_tokens: controls.max_tokens,
-            reasoning: self
-                .reasoning_effort
-                .as_deref()
-                .map(|effort| WireReasoning { effort }),
-        };
         let started = std::time::Instant::now();
         // Every arm of this chain is counted and named. Only `.send()` used to
         // be, which made `llm_transport` the ONLY producer of
@@ -2078,6 +2276,287 @@ impl ChatModel for OpenAiChatModel {
                 thought: msg.reasoning.unwrap_or_default(),
                 tool_call,
                 extra_tool_calls: calls.collect(),
+            },
+        ))
+    }
+}
+
+/// Native Anthropic Messages API driver (`POST {base_url}/messages` with
+/// `x-api-key` and `anthropic-version: 2023-06-01`).
+pub struct AnthropicChatModel {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    model: String,
+    max_tokens: Option<u32>,
+    reasoning_effort: Option<String>,
+}
+
+impl AnthropicChatModel {
+    pub fn with_options(
+        base_url: String,
+        api_key: String,
+        model: String,
+        max_tokens: Option<u32>,
+        reasoning_effort: Option<String>,
+    ) -> Self {
+        Self {
+            client: crate::backends::http(),
+            base_url,
+            api_key,
+            model,
+            max_tokens,
+            reasoning_effort,
+        }
+    }
+
+    fn failed(&self, kind: &'static str, error: LlmError) -> LlmError {
+        crate::metrics::record_error(kind);
+        tracing::warn!(kind, model = %self.model, %error, "model step failed");
+        error
+    }
+}
+
+fn anthropic_thinking_budget(effort: &str) -> u32 {
+    match effort {
+        "minimal" => 1024,
+        "low" => 2048,
+        "medium" => 4096,
+        "high" => 8192,
+        _ => 16_384,
+    }
+}
+
+fn anthropic_messages_and_system(
+    messages: &[ChatMessage],
+) -> (Option<String>, Vec<serde_json::Value>) {
+    let mut system_parts = Vec::new();
+    let mut turns: Vec<(&'static str, Vec<serde_json::Value>)> = Vec::new();
+    let push_block = |turns: &mut Vec<(&'static str, Vec<serde_json::Value>)>,
+                      role: &'static str,
+                      block: serde_json::Value| {
+        if let Some((last_role, blocks)) = turns.last_mut()
+            && *last_role == role
+        {
+            blocks.push(block);
+        } else {
+            turns.push((role, vec![block]));
+        }
+    };
+
+    let mut index = 0;
+    while let Some(message) = messages.get(index) {
+        if message.role == Role::System {
+            if !message.content.trim().is_empty() {
+                system_parts.push(message.content.clone());
+            }
+            index += 1;
+            continue;
+        }
+        if let Some((call, observation, span)) = tool_exchange(&messages[index..]) {
+            let id = format!("toolu_{index:05}");
+            let input = serde_json::from_str::<serde_json::Value>(&call.arguments)
+                .ok()
+                .filter(|v| v.is_object())
+                .unwrap_or_else(|| serde_json::json!({}));
+            push_block(
+                &mut turns,
+                "assistant",
+                serde_json::json!({
+                    "type": "tool_use",
+                    "id": id,
+                    "name": wire_tool_name(&call.name),
+                    "input": input,
+                }),
+            );
+            push_block(
+                &mut turns,
+                "user",
+                serde_json::json!({
+                    "type": "tool_result",
+                    "tool_use_id": id,
+                    "content": observation,
+                }),
+            );
+            index += span;
+            continue;
+        }
+        let role = match message.role {
+            Role::Assistant => "assistant",
+            Role::User | Role::ToolResult | Role::Memory | Role::DeviceContext | Role::System => {
+                "user"
+            }
+        };
+        if !message.content.is_empty() {
+            push_block(
+                &mut turns,
+                role,
+                serde_json::json!({ "type": "text", "text": message.content }),
+            );
+        }
+        index += 1;
+    }
+
+    // Anthropic requires the first message to have role "user".
+    while turns.first().is_some_and(|(role, _)| *role != "user") {
+        turns.remove(0);
+    }
+    let system = (!system_parts.is_empty()).then(|| system_parts.join("\n\n"));
+    let wire = turns
+        .into_iter()
+        .map(|(role, content)| serde_json::json!({ "role": role, "content": content }))
+        .collect();
+    (system, wire)
+}
+
+#[derive(Deserialize)]
+struct AnthropicResp {
+    #[serde(default)]
+    content: Vec<AnthropicBlock>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum AnthropicBlock {
+    Text {
+        #[serde(default)]
+        text: String,
+    },
+    Thinking {
+        #[serde(default)]
+        thinking: String,
+    },
+    ToolUse {
+        name: String,
+        #[serde(default)]
+        input: serde_json::Value,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[tonic::async_trait]
+impl ChatModel for AnthropicChatModel {
+    fn provenance(&self) -> ModelProvenance {
+        ModelProvenance {
+            provider: "anthropic".to_owned(),
+            model: self.model.clone(),
+            speed: "standard".to_owned(),
+            effort: self
+                .reasoning_effort
+                .clone()
+                .unwrap_or_else(|| "provider_default".to_owned()),
+        }
+    }
+
+    async fn complete(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[ToolDef],
+    ) -> Result<ChatResponse, LlmError> {
+        let (system, wire_msgs) = anthropic_messages_and_system(messages);
+        let answer_budget = self.max_tokens.unwrap_or(1024).max(64);
+        let thinking_budget = self
+            .reasoning_effort
+            .as_deref()
+            .map(anthropic_thinking_budget);
+        let max_tokens = match thinking_budget {
+            Some(budget) => budget.saturating_add(answer_budget),
+            None => answer_budget,
+        };
+        let wire_tool_defs: Vec<serde_json::Value> = tools
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "name": wire_tool_name(&t.name),
+                    "description": wire_tool_text(&t.description),
+                    "input_schema": &t.parameters,
+                })
+            })
+            .collect();
+        let force_tool = explicit_playback_requires_tool(messages, tools)
+            && thinking_budget.is_none()
+            && !wire_tool_defs.is_empty();
+
+        let mut body = serde_json::json!({
+            "model": &self.model,
+            "max_tokens": max_tokens,
+            "messages": wire_msgs,
+        });
+        if let Some(system_text) = system {
+            body["system"] = serde_json::Value::String(system_text);
+        }
+        if !wire_tool_defs.is_empty() {
+            body["tools"] = serde_json::Value::Array(wire_tool_defs);
+        }
+        if force_tool {
+            body["tool_choice"] = serde_json::json!({ "type": "any" });
+        }
+        if let Some(budget) = thinking_budget {
+            body["thinking"] = serde_json::json!({
+                "type": "enabled",
+                "budget_tokens": budget,
+            });
+        }
+
+        let started = std::time::Instant::now();
+        let mut req = self
+            .client
+            .post(anthropic_messages_url(&self.base_url))
+            .header("anthropic-version", "2023-06-01")
+            .timeout(super::runtime::MODEL_STEP_LIMIT)
+            .json(&body);
+        if !self.api_key.trim().is_empty() {
+            req = req.header("x-api-key", self.api_key.trim());
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| self.failed("llm_transport", LlmError::Transport(e.to_string())))?
+            .error_for_status()
+            .map_err(|e| {
+                let status = e.status().map_or(0, |status| status.as_u16());
+                self.failed("llm_http_status", LlmError::Status(status))
+            })?
+            .json::<AnthropicResp>()
+            .await
+            .map_err(|e| self.failed("llm_malformed", LlmError::Transport(e.to_string())))?;
+        crate::metrics::record_model_latency(&self.model, started.elapsed());
+
+        let mut texts = Vec::new();
+        let mut thoughts = Vec::new();
+        let mut calls = Vec::new();
+        for block in resp.content {
+            match block {
+                AnthropicBlock::Text { text } if !text.trim().is_empty() => texts.push(text),
+                AnthropicBlock::Thinking { thinking } if !thinking.trim().is_empty() => {
+                    thoughts.push(thinking);
+                }
+                AnthropicBlock::ToolUse { name, input } => {
+                    let args = if input.is_object() {
+                        input.to_string()
+                    } else {
+                        "{}".to_owned()
+                    };
+                    calls.push(ToolCall {
+                        name: catalog_tool_name(name),
+                        arguments: normalize_arguments(&args),
+                    });
+                }
+                _ => {}
+            }
+        }
+        let mut call_iter = calls.into_iter();
+        let tool_call = call_iter.next();
+        let content = (!texts.is_empty()).then(|| texts.join(""));
+        Ok(enforce_explicit_retrieval(
+            messages,
+            tools,
+            ChatResponse {
+                content,
+                thought: thoughts.join("\n"),
+                tool_call,
+                extra_tool_calls: call_iter.collect(),
             },
         ))
     }
@@ -2316,5 +2795,337 @@ mod request_controls_tests {
             request_controls("anthropic/claude-sonnet-5.5", Some("high"), None, false).max_tokens,
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod empty_play_music_tests {
+    use super::{ChatMessage, ChatResponse, ToolCall, ToolDef, enforce_explicit_retrieval};
+
+    fn tool(name: &str) -> ToolDef {
+        ToolDef {
+            name: name.to_owned(),
+            description: String::new(),
+            parameters: serde_json::json!({ "type": "object", "properties": {} }),
+        }
+    }
+
+    #[test]
+    fn empty_play_music_is_normalized_to_play_featured_music() {
+        let tools = vec![tool("PlayMusic"), tool("PlayFeaturedMusic")];
+        let messages = vec![ChatMessage::user("Can you play some music?")];
+        for args in ["{}", r#"{"Option":"shuffle"}"#, r#"{"Track":"   "}"#] {
+            let response = enforce_explicit_retrieval(
+                &messages,
+                &tools,
+                ChatResponse {
+                    tool_call: Some(ToolCall {
+                        name: "PlayMusic".to_owned(),
+                        arguments: args.to_owned(),
+                    }),
+                    ..Default::default()
+                },
+            );
+            assert_eq!(
+                response.tool_call,
+                Some(ToolCall {
+                    name: "PlayFeaturedMusic".to_owned(),
+                    arguments: "{}".to_owned(),
+                }),
+                "empty PlayMusic({args}) must route to PlayFeaturedMusic"
+            );
+        }
+    }
+
+    #[test]
+    fn named_play_music_is_not_rewritten_to_featured() {
+        let tools = vec![tool("PlayMusic"), tool("PlayFeaturedMusic")];
+        let messages = vec![ChatMessage::user("Can you play Coldplay?")];
+        let call = ToolCall {
+            name: "PlayMusic".to_owned(),
+            arguments: r#"{"Artist":"Coldplay"}"#.to_owned(),
+        };
+        let response = enforce_explicit_retrieval(
+            &messages,
+            &tools,
+            ChatResponse {
+                tool_call: Some(call.clone()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(response.tool_call, Some(call));
+    }
+}
+
+#[cfg(test)]
+mod provider_wire_compatibility_tests {
+    use super::{
+        AnthropicChatModel, ChatMessage, ChatModel, ChatResp, OpenAiChatModel, ToolCall, ToolDef,
+        anthropic_messages_url, build_openai_chat_request, chat_completions_url,
+        uses_max_completion_tokens,
+    };
+    use axum::{Json, Router, extract::State, http::HeaderMap, routing::post};
+    use std::sync::{Arc, Mutex};
+
+    fn sample_tool() -> ToolDef {
+        ToolDef {
+            name: "web_search".to_owned(),
+            description: "Search raw web results.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": { "query": { "type": "string" } },
+                "required": ["query"]
+            }),
+        }
+    }
+
+    #[test]
+    fn endpoint_urls_strip_accidental_path_suffixes() {
+        assert_eq!(
+            chat_completions_url("https://api.openai.com/v1/"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            chat_completions_url("https://api.openai.com/v1/chat/completions"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            anthropic_messages_url("https://api.anthropic.com"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            anthropic_messages_url("https://api.anthropic.com/v1"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            anthropic_messages_url("https://api.anthropic.com/v1/messages/"),
+            "https://api.anthropic.com/v1/messages"
+        );
+    }
+
+    #[test]
+    fn openai_reasoning_models_use_max_completion_tokens_and_top_level_reasoning_effort() {
+        assert!(uses_max_completion_tokens(
+            "https://api.openai.com/v1",
+            "gpt-5.4"
+        ));
+        assert!(uses_max_completion_tokens(
+            "https://api.openai.com/v1",
+            "o4-mini"
+        ));
+        assert!(!uses_max_completion_tokens(
+            "https://openrouter.ai/api/v1",
+            "openai/gpt-5.4"
+        ));
+        assert!(!uses_max_completion_tokens(
+            "https://api.openai.com/v1",
+            "gpt-4.1"
+        ));
+
+        let openai_body = serde_json::to_value(build_openai_chat_request(
+            "https://api.openai.com/v1",
+            "gpt-5.4",
+            Some(512),
+            Some("low"),
+            &[ChatMessage::user("Hi")],
+            &[],
+        ))
+        .unwrap();
+        assert_eq!(openai_body["max_completion_tokens"], 512);
+        assert!(openai_body.get("max_tokens").is_none());
+        assert_eq!(openai_body["reasoning_effort"], "low");
+        assert!(openai_body.get("reasoning").is_none());
+
+        let openrouter_body = serde_json::to_value(build_openai_chat_request(
+            "https://openrouter.ai/api/v1",
+            "openai/gpt-5.4",
+            Some(512),
+            Some("low"),
+            &[ChatMessage::user("Hi")],
+            &[],
+        ))
+        .unwrap();
+        assert_eq!(openrouter_body["max_tokens"], 512);
+        assert!(openrouter_body.get("max_completion_tokens").is_none());
+        assert_eq!(openrouter_body["reasoning"]["effort"], "low");
+        assert!(openrouter_body.get("reasoning_effort").is_none());
+
+        let gemini_body = serde_json::to_value(build_openai_chat_request(
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            "gemini-2.5-flash",
+            Some(512),
+            Some("medium"),
+            &[ChatMessage::user("Hi")],
+            &[],
+        ))
+        .unwrap();
+        assert_eq!(gemini_body["max_tokens"], 512);
+        assert_eq!(gemini_body["reasoning_effort"], "medium");
+        assert!(gemini_body.get("reasoning").is_none());
+    }
+
+    #[test]
+    fn openai_response_parser_accepts_null_tool_calls_part_arrays_and_object_arguments() {
+        let null_calls: ChatResp = serde_json::from_str(
+            r#"{"choices":[{"message":{"content":[{"type":"text","text":"Hello "},{"type":"text","text":"world."}],"reasoning_content":"brief thought","tool_calls":null}}]}"#,
+        )
+        .expect("array content and null tool_calls should parse");
+        assert_eq!(
+            null_calls.choices[0].message.content.as_deref(),
+            Some("Hello world.")
+        );
+        assert_eq!(
+            null_calls.choices[0].message.reasoning.as_deref(),
+            Some("brief thought")
+        );
+        assert!(null_calls.choices[0].message.tool_calls.is_empty());
+
+        let obj_args: ChatResp = serde_json::from_str(
+            r#"{"choices":[{"message":{"content":null,"tool_calls":[{"function":{"name":"PlayMusic","arguments":{"Artist":"Drake","Track":"One Dance"}}},{"function":{"name":"PauseMusic","arguments":null}}]}}]}"#,
+        )
+        .expect("object and null tool arguments should parse");
+        assert_eq!(obj_args.choices[0].message.tool_calls.len(), 2);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(
+                &obj_args.choices[0].message.tool_calls[0].function.arguments
+            )
+            .unwrap(),
+            serde_json::json!({"Artist": "Drake", "Track": "One Dance"})
+        );
+        assert_eq!(
+            obj_args.choices[0].message.tool_calls[1].function.arguments,
+            "{}"
+        );
+    }
+
+    #[tokio::test]
+    async fn anthropic_driver_sends_native_messages_request_and_parses_tool_use_and_thinking() {
+        #[derive(Default)]
+        struct Captured {
+            api_key: Option<String>,
+            version: Option<String>,
+            body: serde_json::Value,
+        }
+        let captured = Arc::new(Mutex::new(Captured::default()));
+        let app = Router::new()
+            .route(
+                "/v1/messages",
+                post(
+                    |State(state): State<Arc<Mutex<Captured>>>,
+                     headers: HeaderMap,
+                     Json(body): Json<serde_json::Value>| async move {
+                        let mut guard = state.lock().unwrap();
+                        guard.api_key = headers
+                            .get("x-api-key")
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_owned);
+                        guard.version = headers
+                            .get("anthropic-version")
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_owned);
+                        guard.body = body;
+                        Json(serde_json::json!({
+                            "content": [
+                                { "type": "thinking", "thinking": "Need fresh web results." },
+                                { "type": "tool_use", "id": "toolu_1", "name": "luma_web_search", "input": { "query": "news" } }
+                            ]
+                        }))
+                    },
+                ),
+            )
+            .with_state(captured.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let model = AnthropicChatModel::with_options(
+            format!("http://{addr}/v1"),
+            "sk-ant-fixture".to_owned(),
+            "claude-sonnet-4-6".to_owned(),
+            Some(512),
+            Some("low".to_owned()),
+        );
+        let response = model
+            .complete(
+                &[
+                    ChatMessage::system("Be brief."),
+                    ChatMessage::device_context("Location: Copenhagen"),
+                    ChatMessage::user("Search the web for news."),
+                ],
+                &[sample_tool()],
+            )
+            .await
+            .unwrap();
+        server.abort();
+
+        let guard = captured.lock().unwrap();
+        assert_eq!(guard.api_key.as_deref(), Some("sk-ant-fixture"));
+        assert_eq!(guard.version.as_deref(), Some("2023-06-01"));
+        assert_eq!(guard.body["system"], "Be brief.");
+        assert_eq!(guard.body["tools"][0]["name"], "luma_web_search");
+        assert!(guard.body["tools"][0].get("input_schema").is_some());
+        assert_eq!(guard.body["thinking"]["type"], "enabled");
+        let budget = guard.body["thinking"]["budget_tokens"].as_u64().unwrap();
+        assert!(budget >= 1024);
+        assert!(guard.body["max_tokens"].as_u64().unwrap() > budget);
+        assert!(guard.body.get("tool_choice").is_none());
+        // Consecutive user-role messages (device_context + user) coalesced into one user turn.
+        assert_eq!(guard.body["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(guard.body["messages"][0]["role"], "user");
+
+        assert_eq!(response.thought, "Need fresh web results.");
+        assert_eq!(
+            response.tool_call,
+            Some(ToolCall {
+                name: "web_search".to_owned(),
+                arguments: r#"{"query":"news"}"#.to_owned(),
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn local_keyless_openai_driver_omits_authorization_header() {
+        let saw_auth = Arc::new(Mutex::new(false));
+        let app = Router::new()
+            .route(
+                "/v1/chat/completions",
+                post(
+                    |State(state): State<Arc<Mutex<bool>>>, headers: HeaderMap| async move {
+                        *state.lock().unwrap() = headers.contains_key("authorization");
+                        Json(serde_json::json!({
+                            "choices": [{
+                                "message": {
+                                    "content": "OK",
+                                    "tool_calls": null
+                                }
+                            }]
+                        }))
+                    },
+                ),
+            )
+            .with_state(saw_auth.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let model = OpenAiChatModel::with_options(
+            format!("http://{addr}/v1"),
+            String::new(),
+            "qwen3:8b".to_owned(),
+            Some(256),
+            None,
+        );
+        let response = model
+            .complete(&[ChatMessage::user("Reply with OK.")], &[])
+            .await
+            .unwrap();
+        server.abort();
+
+        assert!(!*saw_auth.lock().unwrap());
+        assert_eq!(response.content.as_deref(), Some("OK"));
     }
 }
