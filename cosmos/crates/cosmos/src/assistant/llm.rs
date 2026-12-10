@@ -1942,9 +1942,10 @@ struct Choice {
 #[derive(Deserialize)]
 struct RespMsg {
     content: Option<String>,
-    /// Some OpenAI-compatible endpoints expose the model's rationale here. When
-    /// present it becomes `SynapseActionContent.thought`.
-    #[serde(default)]
+    /// Some OpenAI-compatible endpoints expose the model's rationale here
+    /// (`reasoning` on OpenRouter, `reasoning_content` on Z.AI/DeepSeek/vLLM).
+    /// When present it becomes `SynapseActionContent.thought`.
+    #[serde(default, alias = "reasoning_content")]
     reasoning: Option<String>,
     #[serde(default)]
     tool_calls: Vec<RespToolCall>,

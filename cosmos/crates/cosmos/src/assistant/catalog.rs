@@ -942,7 +942,7 @@ const DEVICE_TOOL_SET: &[(&str, &str)] = &[
     ),
     (
         "PlayCurrentTrackRadio",
-        "Start a radio station based on the current track.",
+        "Start a radio station based on the current track, or play similar music like what is currently playing.",
     ),
     // --- messages & calling -------------------------------------------------
     ("OpenMessagesMainMenu", "Open the messages menu."),
