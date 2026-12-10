@@ -279,7 +279,7 @@ export function ContactsView() {
           <StatusMessage tone="warning" onRetry={() => void refetch()}>Your contacts couldn&rsquo;t be loaded just now.</StatusMessage>
         </div>
       ) : absent ? (
-        <div className={settings.stateRow}><StatusMessage tone="info">Connect your Pin to manage contacts.</StatusMessage></div>
+        <div className={settings.stateRow}><StatusMessage tone="info">Cosmos isn&rsquo;t configured on this Center yet.</StatusMessage></div>
       ) : (
         <>
           {sealedNote ? (

@@ -416,7 +416,7 @@ export function CapturesView({
         </StatusMessage>
       ) : (
         <StatusMessage tone="info">
-          Connect your Pin to search captures. Showing matches by date and ID only.
+          Cosmos search isn&rsquo;t configured yet. Showing matches by date and ID only.
         </StatusMessage>
       )
     ) : null;
@@ -510,7 +510,7 @@ export function CapturesView({
             /* Absent: nothing is configured to answer and nothing stood in for
                it. Not a failure, so no retry — a retry cannot configure a Pin. */
             <StatusMessage tone="info">
-              Connect your Pin to see captures.
+              Cosmos isn&rsquo;t configured on this Center yet.
             </StatusMessage>
           )
         ) : (

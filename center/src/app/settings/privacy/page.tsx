@@ -222,7 +222,7 @@ export default function Page() {
             </div>
           ) : absent ? (
             <div className={settings.stateRow}>
-              <StatusMessage tone="info">Connect your Pin to manage privacy settings.</StatusMessage>
+              <StatusMessage tone="info">Cosmos isn&rsquo;t configured on this Center yet.</StatusMessage>
             </div>
           ) : list.length === 0 ? (
             <div className={settings.stateRow}>

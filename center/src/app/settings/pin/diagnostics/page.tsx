@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { UpdateSettingsRequest } from "@/lib/pin-device";
 import { logError, logInfo } from "@/lib/pin-device";
-import { StatusMessage } from "@/components/Status";
+import { useAssistantStatus } from "@/components/AiMicChat";
+import { StatusChip, StatusMessage } from "@/components/Status";
+import { formatLastSeen } from "@/lib/format";
+import { useBackendHealth, useDeviceStatus } from "@/lib/queries";
 import settings from "../../settings.module.css";
 import styles from "../_lib/panes.module.css";
 import {
@@ -96,147 +99,234 @@ export default function PinDiagnosticsPane() {
     }
   }
 
-  if (client?.mode === "remote") {
-    return <UsbRequired what="software installation and device diagnostics" />;
-  }
-
-  if (!usbClient) {
-    return (
-      <DeviceRequired
-        attachedWithoutServer={attachedWithoutServer} what="this Pin's diagnostics" connectionError={connectionError} />
-    );
-  }
-
-  if (!saved) {
-    return (
-      <PaneLoadState
-        error={controller.loadError}
-        onRetry={controller.reload}
-        rows={4}
-      />
-    );
-  }
-
   const saving = controller.saveStatus === "saving";
   const versions = device?.versions;
 
+  const elsewhereSection = (
+    <PaneSection title="Elsewhere" testId="pin-diagnostics-elsewhere">
+      <div className={settings.additionRow}>
+        <span className={settings.additionRowText}>
+          <span className={settings.additionRowTitle}>Software &amp; updates</span>
+          <span className={settings.additionRowDesc}>
+            Update, install or repair Luma over USB.
+          </span>
+        </span>
+        <Link className={settings.additionLink} href="/settings/pin/install">
+          Open
+        </Link>
+      </div>
+      <div className={settings.additionRow}>
+        <span className={settings.additionRowText}>
+          <span className={settings.additionRowTitle}>
+            Device Recovery Console
+            <span className={styles.inlineTag}>Operators only</span>
+          </span>
+          <span className={settings.additionRowDesc}>
+            Full administrator access for recovering a failed installation. Operators only.
+          </span>
+        </span>
+        <Link className={settings.additionLink} href="/admin/pin/terminal">
+          Open
+        </Link>
+      </div>
+    </PaneSection>
+  );
+
   return (
     <>
-      <SaveBar
-        status={controller.saveStatus}
-        error={controller.saveError}
-        dirty={request !== null}
-        onSave={() => {
-          if (request) void controller.save(request);
-        }}
-      />
+      <CosmosDiagnosticsSection />
 
-      <fieldset
-        className={styles.fieldset}
-        disabled={saving}
-        aria-busy={saving}
-      >
-        <PaneSection title="Remote APK install" testId="pin-diagnostics-apk">
-          <FormRow label="Accept APK uploads over the network">
-            <ToggleRow
-              ariaLabel="Remote APK install"
-              copy="Allow this Pin to accept an APK uploaded to its HTTP API and install it."
-              checked={apkInstallEnabled}
-              onChange={setApkInstallEnabled}
-            />
-            <StatusMessage tone={apkInstallEnabled ? "warning" : "info"}>
-              {apkInstallEnabled
-                ? "Remote installs are enabled. Turn this off when you finish."
-                : "Off. Use the USB installer to install software."}
-            </StatusMessage>
-          </FormRow>
-        </PaneSection>
-      </fieldset>
-
-      <PaneSection title="Device logs" testId="pin-diagnostics-logs">
-        <div className={styles.formRow}>
-          <p className={styles.formHelp}>
-            Downloaded directly from the Pin over USB. Logs can contain personal data.
-          </p>
-          <div className={styles.actionRow}>
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              disabled={downloading !== null}
-              onClick={() => void downloadLogs("server")}
-            >
-              {downloading === "server" ? "Downloading…" : "Download server log"}
-            </button>
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              disabled={downloading !== null}
-              onClick={() => void downloadLogs("logcat")}
-            >
-              {downloading === "logcat" ? "Downloading…" : "Download logcat"}
-            </button>
-          </div>
-          {logError_ ? <StatusMessage tone="warning">{logError_}</StatusMessage> : null}
-        </div>
-      </PaneSection>
-
-      <PaneSection title="Software on this Pin" testId="pin-diagnostics-versions">
-        {versions ? (
-          <div className={styles.formRow}>
-            <p className={styles.formHelp}>
-              Versions reported by the connected Pin.
-            </p>
-            <dl className={styles.factList}>
-              <dt>arcOS</dt>
-              <dd>{versions.os.humane_display_version || "Unavailable"}</dd>
-              {versions.components.map((component) => (
-                <ComponentVersionRow
-                  key={component.package_name}
-                  label={component.label}
-                  version={component.version_name}
-                />
-              ))}
-            </dl>
-          </div>
+      {!usbClient ? (
+        attachedWithoutServer ? (
+          <DeviceRequired
+            attachedWithoutServer={attachedWithoutServer}
+            what="device logs and installed software details"
+            connectionError={connectionError}
+          />
         ) : (
-          <div className={settings.stateRow}>
-            <span className={settings.muted}>
-              This Pin&rsquo;s server does not report component versions.
-            </span>
-          </div>
-        )}
-      </PaneSection>
+          <UsbRequired
+            what="device logs, remote APK install, and installed software details"
+            cosmosNote="Your Cosmos server health, assistant status, and last Pin check-in above work any time without a cable."
+          />
+        )
+      ) : !saved ? (
+        <PaneLoadState
+          error={controller.loadError}
+          onRetry={controller.reload}
+          rows={4}
+        />
+      ) : (
+        <>
+          <SaveBar
+            status={controller.saveStatus}
+            error={controller.saveError}
+            dirty={request !== null}
+            onSave={() => {
+              if (request) void controller.save(request);
+            }}
+          />
 
-      <PaneSection title="Elsewhere" testId="pin-diagnostics-elsewhere">
-        <div className={settings.additionRow}>
-          <span className={settings.additionRowText}>
-            <span className={settings.additionRowTitle}>Software &amp; updates</span>
-            <span className={settings.additionRowDesc}>
-              Update, install or repair Luma over USB.
-            </span>
-          </span>
-          <Link className={settings.additionLink} href="/settings/pin/install">
-            Open
-          </Link>
-        </div>
-        <div className={settings.additionRow}>
-          <span className={settings.additionRowText}>
-            <span className={settings.additionRowTitle}>
-              Device Recovery Console
-              <span className={styles.inlineTag}>Operators only</span>
-            </span>
-            <span className={settings.additionRowDesc}>
-              Full administrator access for recovering a failed installation. Operators only.
-            </span>
-          </span>
-          <Link className={settings.additionLink} href="/admin/pin/terminal">
-            Open
-          </Link>
-        </div>
-      </PaneSection>
+          <fieldset
+            className={styles.fieldset}
+            disabled={saving}
+            aria-busy={saving}
+          >
+            <PaneSection title="Remote APK install" testId="pin-diagnostics-apk">
+              <FormRow label="Accept APK uploads over the network">
+                <ToggleRow
+                  ariaLabel="Remote APK install"
+                  copy="Allow this Pin to accept an APK uploaded to its HTTP API and install it."
+                  checked={apkInstallEnabled}
+                  onChange={setApkInstallEnabled}
+                />
+                <StatusMessage tone={apkInstallEnabled ? "warning" : "info"}>
+                  {apkInstallEnabled
+                    ? "Remote installs are enabled. Turn this off when you finish."
+                    : "Off. Use the USB installer to install software."}
+                </StatusMessage>
+              </FormRow>
+            </PaneSection>
+          </fieldset>
 
-      <UnsavedChangesGuard when={request !== null} />
+          <PaneSection title="Device logs" testId="pin-diagnostics-logs">
+            <div className={styles.formRow}>
+              <p className={styles.formHelp}>
+                Downloaded directly from the Pin over USB. Logs can contain personal data.
+              </p>
+              <div className={styles.actionRow}>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  disabled={downloading !== null}
+                  onClick={() => void downloadLogs("server")}
+                >
+                  {downloading === "server" ? "Downloading…" : "Download server log"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  disabled={downloading !== null}
+                  onClick={() => void downloadLogs("logcat")}
+                >
+                  {downloading === "logcat" ? "Downloading…" : "Download logcat"}
+                </button>
+              </div>
+              {logError_ ? <StatusMessage tone="warning">{logError_}</StatusMessage> : null}
+            </div>
+          </PaneSection>
+
+          <PaneSection title="Software on this Pin" testId="pin-diagnostics-versions">
+            {versions ? (
+              <div className={styles.formRow}>
+                <p className={styles.formHelp}>
+                  Versions reported by the connected Pin.
+                </p>
+                <dl className={styles.factList}>
+                  <dt>arcOS</dt>
+                  <dd>{versions.os.humane_display_version || "Unavailable"}</dd>
+                  {versions.components.map((component) => (
+                    <ComponentVersionRow
+                      key={component.package_name}
+                      label={component.label}
+                      version={component.version_name}
+                    />
+                  ))}
+                </dl>
+              </div>
+            ) : (
+              <div className={settings.stateRow}>
+                <span className={settings.muted}>
+                  This Pin&rsquo;s server does not report component versions.
+                </span>
+              </div>
+            )}
+          </PaneSection>
+
+          <UnsavedChangesGuard when={request !== null} />
+        </>
+      )}
+
+      {elsewhereSection}
     </>
+  );
+}
+
+function CosmosDiagnosticsSection() {
+  const health = useBackendHealth();
+  const assistant = useAssistantStatus();
+  const deviceStatus = useDeviceStatus({ retry: false });
+
+  const healthState = health.data?.state;
+  const healthChip =
+    healthState === "live"
+      ? { tone: "live" as const, label: "Connected" }
+      : healthState === "degraded"
+        ? { tone: "degraded" as const, label: "Attention" }
+        : healthState === "absent"
+          ? { tone: "off" as const, label: "Not set up" }
+          : { tone: "off" as const, label: "Checking" };
+
+  const liveTools = assistant.data?.tools.filter((tool) => tool.live).length ?? 0;
+  const totalTools = assistant.data?.tools.length ?? 0;
+  const assistantSummary = assistant.isLoading
+    ? "Checking…"
+    : assistant.data?.assistant
+      ? `${assistant.data.model}${assistant.data.speech ? " · Voice ready" : ""}${totalTools > 0 ? ` · ${liveTools}/${totalTools} tools ready` : ""}`
+      : "Not configured";
+
+  const latestPin = deviceStatus.data?.devices[0] ?? null;
+  const nowEpoch = Date.now() / 1000;
+  const pinOnline = latestPin ? nowEpoch - latestPin.reported_at_epoch < 10 * 60 : false;
+  const pinSummary = deviceStatus.isLoading
+    ? "Checking…"
+    : latestPin
+      ? pinOnline
+        ? `Online · ${Math.round(latestPin.battery_percent)}% battery`
+        : `Last seen ${formatLastSeen(latestPin.reported_at_epoch, nowEpoch)} · ${[latestPin.os_version, latestPin.firmware_version].filter(Boolean).join(" · ") || `${Math.round(latestPin.battery_percent)}% battery`}`
+      : "No check-in recorded yet";
+
+  return (
+    <PaneSection
+      title="Cosmos & server status"
+      testId="cosmos-diagnostics-status"
+      action={
+        <StatusChip
+          tone={healthChip.tone}
+          variant="tag"
+          label={healthChip.label}
+          detail="Live status from your Cosmos server."
+        />
+      }
+    >
+      <div className={styles.formRow}>
+        <p className={styles.formHelp}>
+          Your Ai Pin connects to Cosmos for AI answers, memories, notes, music, and
+          settings. These checks run directly against your server without a Pin plugged in.
+        </p>
+        <dl className={styles.factList}>
+          <dt>Cosmos</dt>
+          <dd>
+            {health.isLoading
+              ? "Checking…"
+              : healthState === "live"
+                ? "Reachable and healthy"
+                : health.data?.detail || "Could not reach Cosmos"}
+          </dd>
+          <dt>Assistant</dt>
+          <dd>{assistantSummary}</dd>
+          <dt>Pin check-in</dt>
+          <dd>{pinSummary}</dd>
+        </dl>
+        <div className={styles.actionRow}>
+          <Link className={styles.secondaryButton} href="/settings/account/services">
+            Assistant &amp; voice
+          </Link>
+          <Link className={styles.quietButton} href="/settings/account/devices">
+            My Ai Pin
+          </Link>
+        </div>
+      </div>
+    </PaneSection>
   );
 }
 

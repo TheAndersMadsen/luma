@@ -121,7 +121,7 @@ export function DetailsView() {
           /* Absent is a fact about this deployment, not a runtime failure, so it
              never offers a retry. */
           <StatusMessage tone="info">
-            Connect your Pin to see personal details.
+            Cosmos isn&rsquo;t configured on this Center yet.
           </StatusMessage>
         ) : hasPersonal ? null : (
           <div className={styles.stateRow}>No personal details have been added yet.</div>

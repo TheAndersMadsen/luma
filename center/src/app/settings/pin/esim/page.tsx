@@ -481,16 +481,22 @@ export default function PinEsimPane() {
     }
   }
 
-  if (client?.mode === "remote") {
-    return <UsbRequired what="eSIM and cellular settings" />;
-  }
-
-  if (!usbClient) {
+  if (attachedWithoutServer) {
     return (
       <DeviceRequired
         attachedWithoutServer={attachedWithoutServer}
         what="this Pin's eSIM profiles"
         connectionError={connectionError}
+      />
+    );
+  }
+
+  if (!usbClient) {
+    return (
+      <UsbRequired
+        what="eSIM profiles and cellular radio settings"
+        cosmosNote="Wi-Fi QR codes and cloud services work any time without plugging in."
+        cosmosAction={{ label: "Wi-Fi QR code", href: "/wifi" }}
       />
     );
   }

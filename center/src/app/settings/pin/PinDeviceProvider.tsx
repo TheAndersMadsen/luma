@@ -98,6 +98,8 @@ export interface PinDeviceContextValue {
   connectionMode: PinConnectionMode;
   /** Whether the Pin's REST API is answering over that session. */
   serviceStatus: PinServiceStatus;
+  /** True only when an already-live Pin session dropped contact mid-session. */
+  serviceLost: boolean;
   /** Serial and product name reported by the ADB handshake. */
   connectionInfo: AdbConnectionInfo | null;
   /** `getprop` identity, including whether this really is an Ai Pin. */
@@ -140,6 +142,11 @@ export function usePinDevice(): PinDeviceContextValue {
   return value;
 }
 
+/** Optional reader for shared pane chrome that may render in isolated unit tests. */
+export function useOptionalPinDevice(): PinDeviceContextValue | null {
+  return useContext(PinDeviceContext);
+}
+
 /**
  * Query keys under this prefix are invalidated whenever the Pin pushes an
  * event. Panes that read device state through React Query should key on
@@ -150,10 +157,11 @@ export const PIN_QUERY_KEY = "pin-device";
 const HEALTH_CHECK_INTERVAL_MS = 15_000;
 const STREAM_STALE_MS = 45_000;
 const HEALTH_PROBE_TIMEOUT_MS = 5_000;
+const REMOTE_PROBE_TIMEOUT_MS = 2_500;
 const MAX_CONSECUTIVE_HEALTH_FAILURES = 3;
 
 export const PIN_SERVICE_LOST_MESSAGE =
-  "Your Pin is unavailable. We’ll reconnect when it’s available.";
+  "Your Pin disconnected.";
 
 function createRemotePinClient() {
   return new PinClient(new RemoteFetchPinTransport("/api/pin/remote"));
@@ -254,6 +262,7 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
   const shared = usePinAdbSession();
 
   const [serviceStatus, setServiceStatus] = useState<PinServiceStatus>("unknown");
+  const [serviceLost, setServiceLost] = useState(false);
   const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   const [client, setClient] = useState<PinClient | null>(null);
@@ -290,6 +299,7 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
     clientRef.current = pinClient;
     setClient(pinClient);
     setConnectionMode(pinClient ? (pinClient.mode === "usb" ? "usb" : "remote") : null);
+    setServiceLost(false);
   }, []);
 
   /*
@@ -300,15 +310,18 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
     adoptClient(null);
     setRemoteUnpaired(reason);
     setServiceStatus("unknown");
+    setServiceLost(false);
     setDevice(null);
     setLocalError((current) => (current === PIN_SERVICE_LOST_MESSAGE ? null : current));
   }, [adoptClient]);
 
   const probeService = useCallback(async (pinClient: PinClient) => {
     const current = () => clientRef.current === pinClient;
+    const probeTimeout =
+      pinClient.mode === "remote" ? REMOTE_PROBE_TIMEOUT_MS : HEALTH_PROBE_TIMEOUT_MS;
     setServiceStatus("checking");
     try {
-      await pinClient.health(AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS));
+      await pinClient.health(AbortSignal.timeout(probeTimeout));
     } catch (probeError) {
       // A USB session that took over while this probe was in flight owns the
       // state now. A late remote failure must not overwrite it.
@@ -331,10 +344,11 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
     if (!current()) return;
     if (pinClient.mode === "remote") setRemoteUnpaired(null);
     lastActivityRef.current = Date.now();
+    setServiceLost(false);
     setServiceStatus("online");
 
     try {
-      const deviceInfo = await pinClient.getDevice(AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS));
+      const deviceInfo = await pinClient.getDevice(AbortSignal.timeout(probeTimeout));
       if (current()) setDevice(deviceInfo);
     } catch (deviceError) {
       // Health answered, so the service is up. A failed /api/device read is a
@@ -519,17 +533,15 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
   }, [client, serviceStatus, queryClient]);
 
   /*
-   * Iroh's compatibility bridge buffers responses, so it cannot contain the
-   * never-ending /api/events stream. Poll health instead and periodically
-   * invalidate Pin queries. That also lets a sleeping Pin recover by itself.
-   *
-   * Only for a remote client, which exists only while Center has a paired Pin,
-   * and never while a USB session is being opened: that session owns the
-   * page, and a remote failure landing mid-connect would speak over it.
+   * Only keep an active remote session fresh while it is actually online.
+   * An asleep or unplugged Pin is normal for a Cosmos thin client, so once the
+   * initial probe finds it offline, Center stops polling in the background and
+   * waits for the wearer to refresh or attach USB instead of firing repeated
+   * "Pin unavailable" banners across every maintenance pane.
    */
   const usbConnecting = shared.status === "connecting";
   useEffect(() => {
-    if (!client || client.mode !== "remote" || usbConnecting) return;
+    if (!client || client.mode !== "remote" || serviceStatus !== "online" || usbConnecting) return;
 
     const activeClient = client;
     let disposed = false;
@@ -544,17 +556,18 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
       if (probing || stale()) return;
       probing = true;
       try {
-        await activeClient.health(AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS));
+        await activeClient.health(AbortSignal.timeout(REMOTE_PROBE_TIMEOUT_MS));
         if (stale()) return;
         consecutiveFailures = 0;
         lastActivityRef.current = Date.now();
+        setServiceLost(false);
         setServiceStatus("online");
         setLocalError((current) =>
           current === PIN_SERVICE_LOST_MESSAGE ? null : current,
         );
         try {
           const deviceInfo = await activeClient.getDevice(
-            AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS),
+            AbortSignal.timeout(REMOTE_PROBE_TIMEOUT_MS),
           );
           if (!stale()) setDevice(deviceInfo);
         } catch (deviceError) {
@@ -573,6 +586,7 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
         consecutiveFailures += 1;
         if (consecutiveFailures >= MAX_CONSECUTIVE_HEALTH_FAILURES) {
           setServiceStatus("offline");
+          setServiceLost(true);
           setDevice(null);
           setLocalError(PIN_SERVICE_LOST_MESSAGE);
         }
@@ -590,7 +604,7 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
       disposed = true;
       clearInterval(intervalId);
     };
-  }, [client, usbConnecting, queryClient, settleUnpaired]);
+  }, [client, serviceStatus, usbConnecting, queryClient, settleUnpaired]);
 
   // INFERRED Luma recovery: losing Device Services does not lose ADB. Keep
   // probing the attached Pin so the offline message's promise to reconnect is
@@ -611,6 +625,7 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
         if (disposed || clientRef.current !== activeClient) return;
         lastActivityRef.current = Date.now();
         setLocalError((current) => current === PIN_SERVICE_LOST_MESSAGE ? null : current);
+        setServiceLost(false);
         setDevice(info);
         setServiceStatus("online");
         void queryClient.invalidateQueries({ queryKey: [PIN_QUERY_KEY] });
@@ -713,6 +728,7 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
         disposed = true;
         clearInterval(intervalId);
         setServiceStatus("offline");
+        setServiceLost(true);
         setDevice(null);
         setLocalError(PIN_SERVICE_LOST_MESSAGE);
         logError("pin-device", "Pin service went unresponsive", {
@@ -734,6 +750,7 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
       status,
       connectionMode,
       serviceStatus,
+      serviceLost,
       connectionInfo,
       identity,
       device,
@@ -752,6 +769,7 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
       status,
       connectionMode,
       serviceStatus,
+      serviceLost,
       connectionInfo,
       identity,
       device,

@@ -155,7 +155,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
   {
     header: PIN_ADVANCED_GROUP,
-    description: "On-device USB tools, cellular, workouts, and server controls.",
+    description: "USB Pin maintenance, cellular, local device settings, and server controls.",
     routes: [
       {
         title: "Guided setup",
@@ -194,13 +194,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         keywords: ["health", "steps", "activity", "exercise", "workouts"],
       },
       {
-        title: "Connection settings",
-        label: "Connection settings",
+        title: "Pin local settings",
+        label: "Pin local settings",
         href: "/settings/pin/server",
-        description: "Temperature unit, Pin name, server address, and LAN access.",
+        description: "On-device display name, weather card unit, and local Wi-Fi API.",
         scope: "device",
         testid: "menu-pin-server-link",
-        keywords: ["pin server", "backend", "address", "certificate", "port", "remote", "iroh", "temperature", "fahrenheit", "celsius", "units", "weather"],
+        keywords: ["connection settings", "pin server", "backend", "address", "certificate", "port", "remote", "iroh", "temperature", "fahrenheit", "celsius", "units", "weather"],
       },
       {
         title: "Experimental features",
@@ -215,10 +215,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         title: "Help & diagnostics",
         label: "Help & diagnostics",
         href: "/settings/pin/diagnostics",
-        description: "Inspect installed software and download device logs.",
-        scope: "device",
+        description: "Cosmos server health, installed Pin software, and device logs.",
+        scope: "cloud",
         testid: "menu-pin-diagnostics-link",
-        keywords: ["support", "errors", "debug", "logs", "troubleshoot"],
+        keywords: ["support", "errors", "debug", "logs", "troubleshoot", "cosmos", "health"],
       },
       {
         title: "Connect to your server",

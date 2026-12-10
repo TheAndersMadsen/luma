@@ -35,28 +35,28 @@ const CONSOLE_PANES: ReadonlyArray<{ href: string; label: string; desc: string }
   },
   {
     href: "/settings/pin/server",
-    label: "Connection settings",
-    desc: "Display name, temperature unit, and local network access.",
+    label: "Pin local settings",
+    desc: "On-device display name, weather card unit, and local Wi-Fi API.",
   },
   {
     href: "/settings/pin/esim",
     label: "Mobile connection",
-    desc: "Manage cellular service and eSIM profiles.",
+    desc: "Manage cellular service and eSIM profiles over USB.",
   },
   {
     href: "/settings/pin/flags",
     label: "Experimental features",
-    desc: "Advanced behavior for this Pin.",
+    desc: "On-device Android gates for this Pin.",
   },
   {
     href: "/settings/pin/diagnostics",
     label: "Help & diagnostics",
-    desc: "Logs and software diagnostics.",
+    desc: "Cosmos server health, device logs, and software diagnostics.",
   },
   {
     href: "/settings/pin/fitness",
     label: "Fitness",
-    desc: "Workouts stored on this Pin.",
+    desc: "Workouts stored locally on this Pin.",
   },
 ];
 
@@ -122,8 +122,8 @@ export default function ConnectPinPage() {
                   ? "Connected remotely"
                   : connecting
                     ? "Connecting over USB"
-                    : connectionMode === "remote"
-                      ? "Reconnecting remotely"
+                    : serviceStatus === "checking"
+                      ? "Checking wireless link"
                       : "Not connected"
             }
             detail={
@@ -131,7 +131,7 @@ export default function ConnectPinPage() {
                 ? "Connected to this Pin over USB."
                 : remotelyConnected
                   ? "Connected securely to your paired Pin."
-                  : unpairedDetail ?? "Waiting for your paired Pin. Use USB for setup or repair."
+                  : unpairedDetail ?? "Your Pin doesn’t need to stay connected here. Use USB for setup, updates, or maintenance."
             }
           />
         </div>
@@ -153,16 +153,14 @@ export default function ConnectPinPage() {
           </div>
         ) : null}
 
-        {error ? (
+        {error && (usbConnected || connectionMode !== "remote") ? (
           <div className={styles.stateRow}>
             <StatusMessage
               tone="warning"
               onRetry={
-                connectionMode === "remote"
-                  ? () => void refreshService()
-                  : usbConnected
-                    ? undefined
-                    : () => void onConnect()
+                usbConnected
+                  ? undefined
+                  : () => void onConnect()
               }
             >
               {error}
@@ -177,14 +175,15 @@ export default function ConnectPinPage() {
                 ? "USB maintenance connection"
                 : remotelyConnected
                   ? device?.display_name ?? "Paired Pin"
-                  : "Remote connection"}
+                  : "Direct Pin connection"}
             </span>
             <span className={styles.rowDesc}>
               {usbConnected
                 ? "Maintenance actions use this USB connection."
                 : remotelyConnected
-                  ? "Pin settings are available without a cable."
-                  : unpairedDetail ?? "Center reconnects automatically. Use USB for setup or repair."}
+                  ? "Connected wirelessly. Plug in a USB cable when changing local settings or updating software."
+                  : unpairedDetail ??
+                    "Everyday settings live in Cosmos and work any time. Connect with a USB cable only for setup, software updates, eSIM, or logs."}
             </span>
           </span>
           {usbConnected ? (
@@ -200,18 +199,30 @@ export default function ConnectPinPage() {
               </button>
             </span>
           ) : (
-            <button
-              type="button"
-              className={styles.button}
-              disabled={busy || connecting || support?.supported === false}
-              onClick={() => {
-                clearError();
-                void onConnect();
-              }}
-              data-testid="pin-connect-usb"
-            >
-              {connecting ? "Connecting…" : remotelyConnected ? "USB for maintenance" : "Connect over USB"}
-            </button>
+            <span className={styles.actions}>
+              {connectionMode === "remote" && !remotelyConnected ? (
+                <button
+                  type="button"
+                  className={styles.buttonQuiet}
+                  disabled={serviceStatus === "checking"}
+                  onClick={() => void refreshService()}
+                >
+                  {serviceStatus === "checking" ? "Checking…" : "Check wireless link"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={styles.button}
+                disabled={busy || connecting || support?.supported === false}
+                onClick={() => {
+                  clearError();
+                  void onConnect();
+                }}
+                data-testid="pin-connect-usb"
+              >
+                {connecting ? "Connecting…" : remotelyConnected ? "USB for maintenance" : "Connect over USB"}
+              </button>
+            </span>
           )}
         </div>
 
@@ -246,7 +257,7 @@ export default function ConnectPinPage() {
         ) : null}
       </section>
 
-      {connectionMode !== null ? (
+      {usbConnected || remotelyConnected || serviceStatus === "checking" ? (
         <section className={settings.section} data-testid="pin-server-state">
           <div className={settings.sectionHeader}>
             <span className={settings.sectionTitle}>Pin software</span>
@@ -277,9 +288,7 @@ export default function ConnectPinPage() {
           ) : serviceStatus === "offline" ? (
             <div className={styles.stateRow}>
               <StatusMessage tone="warning" onRetry={() => void refreshService()}>
-                {connectionMode === "remote"
-                  ? "Your paired Pin is not responding. Center will keep trying."
-                  : "USB is connected, but Luma isn’t responding yet. Keep your Pin unlocked. Center will keep trying."}
+                USB is connected, but Luma isn’t responding yet. Keep your Pin unlocked. Center will keep trying.
               </StatusMessage>
             </div>
           ) : (
@@ -289,8 +298,8 @@ export default function ConnectPinPage() {
           )}
 
           {/* The index below always links Software & updates. Here it is the
-              remedy, so it appears only when the software is not answering. */}
-          {serviceStatus === "offline" ? (
+              remedy, so it appears only when USB is connected and the software is not answering. */}
+          {usbConnected && serviceStatus === "offline" ? (
             <div className={styles.row}>
               <span className={styles.rowText}>
                 <span className={styles.rowTitle}>Repair the software</span>
@@ -308,14 +317,14 @@ export default function ConnectPinPage() {
 
       <section className={settings.section} data-testid="pin-console-index">
         <div className={settings.sectionHeader}>
-          <span className={settings.sectionTitle}>Pin settings</span>
+          <span className={settings.sectionTitle}>Device maintenance</span>
         </div>
 
         {!connected ? (
           <div className={styles.noteRow}>
             <p className={styles.note}>
-              Center loads these settings when your paired Pin is online. Maintenance actions
-              will ask for USB when needed.
+              Everyday settings live in Cosmos and work without a cable. The tools below
+              inspect or update software directly on your Pin when you connect it over USB.
             </p>
           </div>
         ) : null}

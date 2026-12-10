@@ -238,7 +238,7 @@ export function DashboardView({
               </StatusMessage>
             ) : (
               <StatusMessage tone="info">
-                Connect your Pin to see memories.
+                Cosmos isn&rsquo;t configured on this Center yet.
               </StatusMessage>
             )
           ) : (

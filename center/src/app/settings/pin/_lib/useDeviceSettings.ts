@@ -75,7 +75,8 @@ export function useDeviceSettings(scope: string): DeviceSettingsController {
 
   const query = useQuery<DeviceSettingsSnapshot>({
     queryKey,
-    enabled: client !== null,
+    // GET/PUT /api/settings is USB-only in pinBridge.ts; never fire doomed remote probes.
+    enabled: client !== null && client.mode === "usb",
     // The device is the authority and there is no push channel for settings,
     // so a pane switch re-reads rather than trusting a minutes-old copy.
     staleTime: 15_000,

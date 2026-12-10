@@ -7,6 +7,7 @@ import type {
 } from "@/lib/pin-device";
 import { logError, logInfo } from "@/lib/pin-device";
 import { StatusMessage, Switch } from "@/components/Status";
+import { SectionSkeleton } from "@/components/States";
 import styles from "../_lib/panes.module.css";
 import local from "./flags.module.css";
 import {
@@ -81,7 +82,8 @@ const GATE_COPY: Record<string, { label: string; description: string; warning?: 
 const LEGACY_GATES = new Set(["humane_clock_enabled", "humane_cmu_ultra_enabled"]);
 
 export default function PinFlagsPane() {
-  const { client, connectionError, attachedWithoutServer } = usePinPaneSession();
+  const { client, serviceStatus, connectionError, attachedWithoutServer } = usePinPaneSession();
+  const canQuery = client !== null && serviceStatus === "online";
 
   const [data, setData] = useState<FeatureFlagsResponse | null>(null);
   const [drafts, setDrafts] = useState<SettingsGlobalDrafts>({});
@@ -98,17 +100,16 @@ export default function PinFlagsPane() {
   }, []);
 
   useEffect(() => {
-    if (!client) return;
-
-    // The gates belong to one Pin. A client change must not leave the previous
-    // Pin's values on screen, or savable, while the new one is still being
-    // read. The settings panes draw the same boundary with a per-client cache
-    // key, and fitness clears its list for the same reason.
+    // The gates belong to one Pin. A client change or disconnect must not leave
+    // the previous Pin's values on screen, or savable, while the new one is
+    // being read.
     setData(null);
     setDrafts({});
     setLoadError(null);
     setSaveStatus("idle");
     setSaveMessage(null);
+
+    if (!client || serviceStatus !== "online") return;
 
     const controller = new AbortController();
     logInfo(SCOPE, "Loading on-device settings");
@@ -129,7 +130,7 @@ export default function PinFlagsPane() {
       });
 
     return () => controller.abort();
-  }, [client, populate, reloadToken]);
+  }, [client, serviceStatus, populate, reloadToken]);
 
   const update = useMemo(
     () => buildSettingsGlobalUpdate(data?.settings_global_gates ?? [], drafts),
@@ -160,26 +161,50 @@ export default function PinFlagsPane() {
     }
   }
 
-  if (!client) {
+  const aboutSection = (
+    <PaneSection title="About these settings" testId="pin-flags-authority">
+      <CrossAuthorityNote href="/settings/account/features" linkLabel="Pin features">
+        Saved locally on this Pin. Everyday features are managed in Cosmos under Pin features and work any time without connecting a Pin.
+      </CrossAuthorityNote>
+    </PaneSection>
+  );
+
+  if (!canQuery) {
+    if (serviceStatus === "checking") {
+      return (
+        <>
+          {aboutSection}
+          <SectionSkeleton rows={3} />
+        </>
+      );
+    }
     return (
-      <DeviceRequired
-        attachedWithoutServer={attachedWithoutServer}
-        what="these settings"
-        connectionError={connectionError}
-      />
+      <>
+        {aboutSection}
+        <DeviceRequired
+          attachedWithoutServer={attachedWithoutServer}
+          what="on-device Android gates"
+          connectionError={connectionError}
+          cosmosAction={{ label: "Open Pin features", href: "/settings/account/features" }}
+        />
+      </>
     );
   }
 
   if (!data) {
     return (
-      <PaneLoadState
-        error={loadError}
-        onRetry={() => setReloadToken((token) => token + 1)}
-        rows={4}
-      />
+      <>
+        {aboutSection}
+        <PaneLoadState
+          error={loadError}
+          onRetry={() => setReloadToken((token) => token + 1)}
+          rows={4}
+        />
+      </>
     );
   }
 
+  const isRemoteReadOnly = client.mode === "remote";
   const saving = saveStatus === "saving";
   // Unused legacy selectors stay out of everyday controls. Recovery must stay
   // visible if the Pin reports an unsafe value. Grouping never changes policy.
@@ -200,25 +225,31 @@ export default function PinFlagsPane() {
 
   return (
     <>
-      <SaveBar
-        status={saveStatus}
-        error={saveStatus === "error" ? saveMessage : null}
-        dirty={update !== null}
-        onSave={() => void handleSave()}
-        label="Save changes"
-      />
+      {!isRemoteReadOnly ? (
+        <SaveBar
+          status={saveStatus}
+          error={saveStatus === "error" ? saveMessage : null}
+          dirty={update !== null}
+          onSave={() => void handleSave()}
+          label="Save changes"
+        />
+      ) : (
+        <StatusMessage tone="info">
+          Viewing over wireless link. Connect your Pin with a USB cable to save changes.
+        </StatusMessage>
+      )}
 
       {saveStatus === "saved" && saveMessage ? (
         <StatusMessage tone="info">{saveMessage}</StatusMessage>
       ) : null}
 
-      <PaneSection title="About these settings" testId="pin-flags-authority">
-        <CrossAuthorityNote href="/settings/account/features" linkLabel="Pin features">
-          Saved on this Pin. For everyday features, open Pin features.
-        </CrossAuthorityNote>
-      </PaneSection>
+      {aboutSection}
 
-      <fieldset className={styles.fieldset} disabled={saving} aria-busy={saving}>
+      <fieldset
+        className={styles.fieldset}
+        disabled={saving || isRemoteReadOnly}
+        aria-busy={saving}
+      >
         <PaneSection
           title="On your Pin"
           testId="pin-flags-settings-global"
@@ -236,7 +267,7 @@ export default function PinFlagsPane() {
         </PaneSection>
       </fieldset>
 
-      <UnsavedChangesGuard when={update !== null} />
+      <UnsavedChangesGuard when={!isRemoteReadOnly && update !== null} />
     </>
   );
 }
