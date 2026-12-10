@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, useMemo, useRef, useState } from "react";
 
-import { ChevronLeft, SearchIcon } from "@/icons";
+import { SearchIcon } from "@/icons";
 import styles from "./settings.module.css";
 import {
   filterSettingsGroups,
@@ -26,9 +26,9 @@ function NavLink({ route, pathname }: { route: SettingsRoute; pathname: string }
       aria-current={selected ? "page" : undefined}
     >
       <span className={styles.linkLabel}>{route.label}</span>
-      <span className={styles.arrowIcon} aria-hidden="true">
-        <ChevronLeft size={14} />
-      </span>
+      {route.scope === "device" ? (
+        <span className={styles.scopeBadge}>Pin</span>
+      ) : null}
     </Link>
   );
 }
