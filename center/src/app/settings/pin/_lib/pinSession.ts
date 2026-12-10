@@ -2,6 +2,7 @@
 
 import { usePinDevice } from "../PinDeviceProvider";
 import type {
+  PinConnectionMode,
   PinDeviceStatus,
   PinServiceStatus,
 } from "../PinDeviceProvider";
@@ -33,8 +34,12 @@ export interface PinPaneSession {
   client: PinClient | null;
   /** The ADB/WebUSB session state. */
   status: PinDeviceStatus;
+  /** Whether ordinary Pin requests go over USB or the paired Iroh link. */
+  connectionMode: PinConnectionMode;
   /** Whether the Pin's REST API is answering over that session. */
   serviceStatus: PinServiceStatus;
+  /** True only when an already-live Pin connection stopped answering mid-session. */
+  serviceLost: boolean;
   /** A device is attached AND its server is answering. */
   ready: boolean;
   /**
@@ -75,13 +80,15 @@ export function pinClientIdentity(client: PinClient | null): string {
 
 export function usePinPaneSession(): PinPaneSession {
   // The provider owns the session. A settings pane only reads it.
-  const { client, status, serviceStatus, device, error } = usePinDevice();
+  const { client, status, connectionMode, serviceStatus, serviceLost, device, error } = usePinDevice();
 
   return {
     client,
     status,
+    connectionMode,
     serviceStatus,
-    ready: client !== null && serviceStatus !== "offline",
+    serviceLost,
+    ready: client !== null && serviceStatus === "online",
     attachedWithoutServer: status === "connected" && client === null,
     device,
     connectionError: error,

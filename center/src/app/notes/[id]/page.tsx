@@ -334,7 +334,7 @@ export default function NoteDetailPage({ params }: { params: Promise<{ id: strin
           ) : (
             /* Absent: nothing is configured to answer, which no retry can fix. */
             <StatusMessage tone="info">
-              Connect your Pin to open this note.
+              Cosmos isn&rsquo;t configured on this Center yet.
             </StatusMessage>
           )}
         </div>

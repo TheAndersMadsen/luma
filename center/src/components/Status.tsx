@@ -113,7 +113,7 @@ export function SourceBadge() {
       ? "Center is reconnecting. Try again in a moment."
       : state === "degraded"
       ? "Your server couldn’t be reached just now."
-      : "Connect a Pin to see your data here.";
+      : "Cosmos isn’t configured on this Center.";
 
   /*
    * The same fact, short enough for a phone's toolbar. The full sentence there
@@ -121,7 +121,7 @@ export function SourceBadge() {
    * CSS picks one by width. The sentence survives in the title, and the
    * page-level StatusMessage beside the affected content carries it in full.
    */
-  const shortLabel = expired ? "Reconnect" : state === "degraded" ? "Offline" : "Set up Pin";
+  const shortLabel = expired ? "Reconnect" : state === "degraded" ? "Offline" : "Not set up";
 
   // Keep low-level service responses out of the consumer chrome.
   const detail = label;

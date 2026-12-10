@@ -116,7 +116,7 @@ function NotesSearch() {
           ) : data.state !== "live" ? (
             /* Absent: nothing is configured to answer, which no retry can fix. */
             <StatusMessage tone="info">
-              Connect your Pin to see notes.
+              Cosmos isn&rsquo;t configured on this Center yet.
             </StatusMessage>
           ) : initial ? (
             <EmptyState

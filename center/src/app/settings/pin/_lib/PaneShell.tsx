@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import settings from "../../settings.module.css";
 import styles from "./panes.module.css";
 import { StatusMessage, Switch } from "@/components/Status";
 import { EmptyState, SectionSkeleton } from "@/components/States";
-import { PIN_SERVICE_LOST_MESSAGE } from "../PinDeviceProvider";
+import { PIN_SERVICE_LOST_MESSAGE, useOptionalPinDevice } from "../PinDeviceProvider";
 import { usePinPaneSession } from "./pinSession";
 import type { SaveStatus } from "./useDeviceSettings";
 
@@ -34,18 +35,37 @@ export function DeviceRequired({
   what,
   connectionError,
   attachedWithoutServer = false,
+  cosmosAction,
 }: {
   /** What this pane would show, e.g. "eSIM profiles". */
   what: string;
   connectionError?: string | null;
   /** A device is attached, but Device Services is not answering. */
   attachedWithoutServer?: boolean;
+  /** Optional link to the Cosmos-backed everyday equivalent. */
+  cosmosAction?: { label: string; href: string };
 }) {
+  const pinDevice = useOptionalPinDevice();
+  const [connecting, setConnecting] = useState(false);
+  const canUsb = Boolean(pinDevice?.support?.supported);
+
+  async function onConnectUsb() {
+    if (!pinDevice || connecting) return;
+    setConnecting(true);
+    try {
+      await pinDevice.connect();
+    } catch {
+      // Provider records any USB chooser/connect error.
+    } finally {
+      setConnecting(false);
+    }
+  }
+
   return (
     <section className={settings.section} data-testid="pin-device-required">
       <div className={settings.sectionHeader}>
         <span className={settings.sectionTitle}>
-          {attachedWithoutServer ? "Waiting for your Pin" : "Your Pin is offline"}
+          {attachedWithoutServer ? "Waiting for your Pin" : "Pin not connected"}
         </span>
       </div>
       {attachedWithoutServer ? (
@@ -56,12 +76,42 @@ export function DeviceRequired({
           action={{ label: "Check connection", href: "/settings/pin" }}
         />
       ) : (
-        <EmptyState
-          inline
-          title={`Your Pin must be online to see ${what}.`}
-          detail="Check your connection to reconnect or get setup help."
-          action={{ label: "Check connection", href: "/settings/pin" }}
-        />
+        <div className={styles.formRow}>
+          <p className={styles.formHelp}>
+            Connect your Pin with a USB cable (or wake it on Wi-Fi) to inspect {what}. Everyday
+            settings live in Cosmos and work any time without a Pin connected.
+          </p>
+          <div className={styles.actionRow}>
+            {canUsb ? (
+              <button
+                type="button"
+                className={styles.primaryButton}
+                disabled={connecting}
+                onClick={() => void onConnectUsb()}
+              >
+                {connecting ? "Connecting…" : "Connect Pin via USB"}
+              </button>
+            ) : (
+              <Link className={styles.secondaryButton} href="/settings/pin">
+                Connection options
+              </Link>
+            )}
+            {pinDevice ? (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => void pinDevice.refreshService()}
+              >
+                Check again
+              </button>
+            ) : null}
+            {cosmosAction ? (
+              <Link className={styles.quietButton} href={cosmosAction.href}>
+                {cosmosAction.label}
+              </Link>
+            ) : null}
+          </div>
+        </div>
       )}
       {connectionError ? (
         <div className={settings.stateRow}>
@@ -72,53 +122,95 @@ export function DeviceRequired({
   );
 }
 
-/** A maintenance surface that intentionally requires physical possession. */
-export function UsbRequired({ what }: { what: string }) {
+/** A maintenance surface that intentionally requires physical possession over USB. */
+export function UsbRequired({
+  what,
+  cosmosNote,
+  cosmosAction,
+}: {
+  what: string;
+  /** Optional clarification of what already works in Cosmos without USB. */
+  cosmosNote?: string;
+  cosmosAction?: { label: string; href: string };
+}) {
+  const pinDevice = useOptionalPinDevice();
+  const [connecting, setConnecting] = useState(false);
+  const canUsb = Boolean(pinDevice?.support?.supported);
+
+  async function onConnectUsb() {
+    if (!pinDevice || connecting) return;
+    setConnecting(true);
+    try {
+      await pinDevice.connect();
+    } catch {
+      // Provider records any USB chooser/connect error.
+    } finally {
+      setConnecting(false);
+    }
+  }
+
   return (
     <section className={settings.section} data-testid="pin-usb-required">
       <div className={settings.sectionHeader}>
-        <span className={settings.sectionTitle}>Connect your Pin with a cable</span>
+        <span className={settings.sectionTitle}>Connect your Pin with a USB cable</span>
       </div>
-      <EmptyState
-        inline
-        title={`A cable is required to manage ${what}.`}
-        detail="Everyday settings work wirelessly. This maintenance action requires physical access to protect your Pin."
-        action={{ label: "Open connection help", href: "/settings/pin" }}
-      />
+      <div className={styles.formRow}>
+        <p className={styles.formHelp}>
+          A USB cable is required to manage {what}.{" "}
+          {cosmosNote ?? "Everything synced with Cosmos works any time without plugging in."}
+        </p>
+        <div className={styles.actionRow}>
+          {canUsb ? (
+            <button
+              type="button"
+              className={styles.primaryButton}
+              disabled={connecting}
+              onClick={() => void onConnectUsb()}
+            >
+              {connecting ? "Connecting…" : "Connect Pin via USB"}
+            </button>
+          ) : (
+            <Link className={styles.secondaryButton} href="/settings/pin">
+              Connection help
+            </Link>
+          )}
+          {cosmosAction ? (
+            <Link className={styles.quietButton} href={cosmosAction.href}>
+              {cosmosAction.label}
+            </Link>
+          ) : null}
+        </div>
+      </div>
+      {pinDevice?.error && pinDevice.connectionMode !== "remote" ? (
+        <div className={settings.stateRow}>
+          <StatusMessage tone="warning">{pinDevice.error}</StatusMessage>
+        </div>
+      ) : null}
     </section>
   );
 }
 
 /**
- * "This Pin's server stopped answering", said once, above whatever pane the
- * wearer is on.
- *
- * WHY IT IS HERE AND NOT IN THE PANES. The health monitor downgrades the SERVICE
- * without dropping the USB session, deliberately: the device is physically
- * attached and the installer may be mid-reboot. So it sets `serviceStatus =
- * "offline"` and `PIN_SERVICE_LOST_MESSAGE`, and leaves `client` non-null. A
- * pane that renders that message only inside <DeviceRequired>, which it reaches
- * through `if (!client)`, never shows it: this condition is defined never to
- * take that branch.
- *
- * What a wearer got instead: they were on /settings/pin/server when the Pin's
- * server stopped answering (a routine reboot during an install does this), and
- * the pane went on rendering a fully populated, editable settings form out of a
- * React Query cache, with an enabled Save button and nothing at all to say the
- * device was gone. They edited fields against a Pin that was not listening and
- * found out when they pressed Save. The diagnostics, flags, eSIM and fitness
- * panes did the same.
- *
- * A banner preserves the current pane and its draft while the provider probes
- * for recovery. Once the service answers again, its queries are refreshed.
+ * "This Pin's server stopped answering", shown ONLY when an already-live Pin
+ * session drops mid-session (such as a USB-attached Pin rebooting during an
+ * install). An asleep or unplugged Pin is normal for a Cosmos thin client and
+ * never raises a global banner across maintenance panes.
  */
 export function PinServiceLostBanner() {
-  const { client, serviceStatus, connectionError } = usePinPaneSession();
-  if (!client || serviceStatus !== "offline") return null;
+  const { client, connectionMode, serviceLost, connectionError } = usePinPaneSession();
+  const pinDevice = useOptionalPinDevice();
+  if (!client || !serviceLost) return null;
+  const fallback =
+    connectionMode === "usb"
+      ? "Your Pin stopped responding over USB. Reconnecting…"
+      : PIN_SERVICE_LOST_MESSAGE;
   return (
     <div className={settings.stateRow} data-testid="pin-service-lost">
-      <StatusMessage tone="warning">
-        {connectionError ?? PIN_SERVICE_LOST_MESSAGE}
+      <StatusMessage
+        tone="warning"
+        onRetry={connectionMode === "remote" && pinDevice ? () => void pinDevice.refreshService() : undefined}
+      >
+        {connectionError && connectionError !== PIN_SERVICE_LOST_MESSAGE ? connectionError : fallback}
       </StatusMessage>
     </div>
   );

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Connection settings",
+  title: "Pin local settings",
 };
 
 export default function ServerLayout({ children }: { children: React.ReactNode }) {

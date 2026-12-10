@@ -54,6 +54,7 @@ function isUnsupported(error: unknown): boolean {
 
 export default function PinFitnessPane() {
   const { client, connectionError, attachedWithoutServer } = usePinPaneSession();
+  const usbClient = client?.mode === "usb" ? client : null;
 
   const [sessions, setSessions] = useState<FitnessSession[]>([]);
   const [state, setState] = useState<LoadState>("idle");
@@ -63,8 +64,8 @@ export default function PinFitnessPane() {
   const [clearArmed, setClearArmed] = useState(false);
 
   const load = useCallback(async () => {
-    if (!client) return;
-    const requestClient = client;
+    if (!usbClient) return;
+    const requestClient = usbClient;
     setState("loading");
     setMessage(null);
     try {
@@ -87,7 +88,7 @@ export default function PinFitnessPane() {
       );
       logError(SCOPE, "Fitness load failed", error);
     }
-  }, [client]);
+  }, [usbClient]);
 
   // A connected client is a privacy boundary: never retain one Pin's workouts
   // across a disconnect and reconnect in the same browser tab.
@@ -96,8 +97,8 @@ export default function PinFitnessPane() {
     setState("idle");
     setMessage(null);
     setClearArmed(false);
-    if (client) void load();
-  }, [client, load]);
+    if (usbClient) void load();
+  }, [usbClient, load]);
 
   // An armed "Delete all 12 workouts" left standing over a list that is no
   // longer 12 is a button whose label is a lie, so any change disarms it.
@@ -187,12 +188,21 @@ export default function PinFitnessPane() {
     }
   }
 
-  if (!client) {
+  if (!usbClient) {
+    if (attachedWithoutServer) {
+      return (
+        <DeviceRequired
+          attachedWithoutServer={attachedWithoutServer}
+          what="workouts recorded on this Pin"
+          connectionError={connectionError}
+        />
+      );
+    }
     return (
-      <DeviceRequired
-        attachedWithoutServer={attachedWithoutServer}
-        what="workouts recorded on this Pin"
-        connectionError={connectionError}
+      <UsbRequired
+        what="local workouts stored on this Pin"
+        cosmosNote="Your food log, notes, captures, and Ai Mic history live in Cosmos and work any time."
+        cosmosAction={{ label: "Food & nutrition", href: "/settings/food" }}
       />
     );
   }
@@ -202,7 +212,13 @@ export default function PinFitnessPane() {
   }
 
   if (state === "cable") {
-    return <UsbRequired what="fitness history stored on this Pin" />;
+    return (
+      <UsbRequired
+        what="local workouts stored on this Pin"
+        cosmosNote="Your food log, notes, captures, and Ai Mic history live in Cosmos and work any time."
+        cosmosAction={{ label: "Food & nutrition", href: "/settings/food" }}
+      />
+    );
   }
 
   if (state === "unavailable" || state === "error") {

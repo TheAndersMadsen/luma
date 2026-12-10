@@ -111,7 +111,7 @@ export function buildDeviceOverview(
       detail: online
         ? `Updated ${new Date(device.reported_at_epoch * 1000).toLocaleTimeString()}`
         : `Last seen ${formatLastSeen(device.reported_at_epoch, nowEpoch)}`,
-      tone: online ? "live" : "warning",
+      tone: online ? "live" : "neutral",
     },
     {
       key: "power",

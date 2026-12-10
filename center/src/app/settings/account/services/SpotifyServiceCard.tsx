@@ -194,17 +194,39 @@ function trackSubtitle(track: SpotifySearchTrack): string {
 
 function spotifyState(status: SpotifyStatus): { label: string; tone: StatusTone; copy: string } {
   if (status.state === "unavailable") {
-    const copy =
-      status.unavailable_reason === "pin_not_paired"
-        ? "Connect an account now. Pair your Pin when you’re ready to choose the default."
-        : status.unavailable_reason === "not_configured"
-          ? "Music accounts are available, but Pin playback is not configured."
-        : status.unavailable_reason === "pairing_unconfirmed"
-          ? "Your Pin pairing couldn’t be confirmed."
-          : status.unavailable_reason === "pin_update_required"
-            ? "Update your Pin’s music service."
-            : "Your Pin is offline right now. Your music accounts stay connected in Center — wake your Pin to change its active player.";
-    return { label: "Unavailable", tone: "degraded", copy };
+    if (status.unavailable_reason === "pin_not_paired") {
+      return {
+        label: "Not paired",
+        tone: "off",
+        copy: "Connect a music account now. Pair your Pin when you’re ready to choose the default.",
+      };
+    }
+    if (status.unavailable_reason === "not_configured") {
+      return {
+        label: "Not configured",
+        tone: "degraded",
+        copy: "Music accounts are available, but Pin playback is not configured.",
+      };
+    }
+    if (status.unavailable_reason === "pairing_unconfirmed") {
+      return {
+        label: "Needs attention",
+        tone: "degraded",
+        copy: "Your Pin pairing couldn’t be confirmed.",
+      };
+    }
+    if (status.unavailable_reason === "pin_update_required") {
+      return {
+        label: "Update required",
+        tone: "degraded",
+        copy: "Update your Pin’s music service.",
+      };
+    }
+    return {
+      label: "Pin asleep",
+      tone: "off",
+      copy: "Your music accounts stay connected in Cosmos. Wake your Pin when you want to change its active player or pair Spotify.",
+    };
   }
   if (status.state === "disabled") {
     return { label: "Off", tone: "off", copy: "Spotify is turned off on your Pin." };
@@ -761,17 +783,16 @@ export function SpotifyServiceCard({
               </div>
             ) : (
               <div className={styles.noticeArea}>
-                <StatusMessage tone="warning" onRetry={() => void loadStatus()}>
+                <StatusMessage
+                  tone={pinState?.tone === "degraded" ? "warning" : "info"}
+                  onRetry={() => void loadStatus()}
+                >
                   {pinState?.copy ?? "Your Pin’s music service is unavailable."}
                 </StatusMessage>
                 {status.unavailable_reason === "pin_not_paired" ||
                 status.unavailable_reason === "pairing_unconfirmed" ? (
                   <Link className={styles.quietButton} href="/settings/pin/setup">
                     Pair My Ai Pin
-                  </Link>
-                ) : status.fallback_setup ? (
-                  <Link className={styles.quietButton} href="/settings/pin">
-                    Check Pin connection
                   </Link>
                 ) : null}
               </div>

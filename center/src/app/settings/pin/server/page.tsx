@@ -124,13 +124,24 @@ export default function PinServerPane() {
     await controller.save(request);
   }
 
-  if (client?.mode === "remote") {
-    return <UsbRequired what="this Pin's server settings" />;
+  if (attachedWithoutServer) {
+    return (
+      <DeviceRequired
+        attachedWithoutServer={attachedWithoutServer}
+        what="this Pin's local settings"
+        connectionError={connectionError}
+      />
+    );
   }
 
-  if (!client) {
-    return <DeviceRequired
-        attachedWithoutServer={attachedWithoutServer} what="this Pin's server settings" connectionError={connectionError} />;
+  if (client?.mode !== "usb") {
+    return (
+      <UsbRequired
+        what="this Pin's local name, weather card unit, and Wi-Fi dashboard API"
+        cosmosNote="Your Cosmos server, AI models, and cloud integrations live in Assistant & voice and never need a cable."
+        cosmosAction={{ label: "Assistant & voice", href: "/settings/account/services" }}
+      />
+    );
   }
 
   if (!settings) {

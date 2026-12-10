@@ -122,7 +122,7 @@ function Notes({
             /* Absent is not a failure and not retryable: nothing is configured
                to answer, and no amount of "Try again" can change that. */
             <StatusMessage tone="info">
-              Connect your Pin to see notes.
+              Cosmos isn&rsquo;t configured on this Center yet.
             </StatusMessage>
           )
         ) : (

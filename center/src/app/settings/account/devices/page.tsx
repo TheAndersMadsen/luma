@@ -190,8 +190,8 @@ export default function Page() {
         )}
         {device && deviceIsLive ? null : device ? (
           <div className={settings.stateRow}>
-            <StatusMessage tone="warning" onRetry={() => void statusQuery.refetch()}>
-              Your Pin isn&rsquo;t reporting live status right now. Wake it to refresh.
+            <StatusMessage tone="info" onRetry={() => void statusQuery.refetch()}>
+              Your Pin updates its status here whenever it wakes and connects to Cosmos.
             </StatusMessage>
           </div>
         ) : null}

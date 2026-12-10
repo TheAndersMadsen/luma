@@ -168,7 +168,7 @@ function mutationResult<T extends Record<string, unknown>>(
     });
   }
   return NextResponse.json(
-    { error: result.state === "absent" ? "Connect a Pin before managing contacts." : "Contacts couldn’t be saved." },
+    { error: result.state === "absent" ? "Cosmos isn’t configured on this Center yet." : "Contacts couldn’t be saved." },
     { status: result.state === "absent" ? 503 : 502, headers: sourceHeaders(result) },
   );
 }

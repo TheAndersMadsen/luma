@@ -389,7 +389,7 @@ export function useBackendHealth() {
         res = await fetch("/api/health");
       } catch (error) {
         return unknownHealth(
-          error instanceof Error ? error.message : "Your Pin could not be reached.",
+          error instanceof Error ? error.message : "Your server could not be reached.",
         );
       }
 
@@ -409,13 +409,13 @@ export function useBackendHealth() {
         if (problem?.authUnavailable === true) {
           return { ...unknownHealth("Center is reconnecting. Try again in a moment."), authUnavailable: true };
         }
-        return unknownHealth("Your Pin could not be reached.");
+        return unknownHealth("Your server could not be reached.");
       }
 
       const parsed = healthInfoSchema.safeParse(await res.json().catch(() => null));
       return parsed.success
         ? parsed.data
-        : unknownHealth("Your Pin returned an unreadable status.");
+        : unknownHealth("Your server returned an unreadable status.");
     },
     staleTime: 30_000,
     refetchInterval: 60_000,

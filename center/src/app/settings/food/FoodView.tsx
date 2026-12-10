@@ -104,7 +104,7 @@ export function FoodView() {
         removed. <SessionReconnect /> to see them.
       </StatusMessage>
     ) : data.state === "absent" ? (
-      <StatusMessage tone="info">Connect your Pin to set food goals.</StatusMessage>
+      <StatusMessage tone="info">Cosmos isn&rsquo;t configured on this Center yet.</StatusMessage>
     ) : (
       <StatusMessage tone="warning" onRetry={() => void refetch()}>
         Your food goals couldn&rsquo;t be read just now. Nothing has been removed.
