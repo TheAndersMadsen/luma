@@ -26,6 +26,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
       title={pane.title}
       group={pane.group}
       description={pane.description}
+      scope={pane.scope}
       backHref={backHref}
       backLabel={backLabel}
       overview={overview}

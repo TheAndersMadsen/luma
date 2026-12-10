@@ -16,8 +16,27 @@
   align-self: start;
   max-height: calc(100dvh - var(--toolbarHeight) - 120px - env(safe-area-inset-bottom));
   overflow-y: auto;
-  padding-right: 6px;
+  padding-right: 4px;
+  color-scheme: dark;
   scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.sysLayoutSidebar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sysLayoutSidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sysLayoutSidebar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+.sysLayoutSidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
 }
 
 .settingsOverview {
@@ -343,12 +362,50 @@
   opacity: 0.45;
 }
 
+.settingsPageHeaderTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .settingsPageHeaderTitle {
   margin: 0;
   font-size: 30px;
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.1;
+}
+
+.scopeBadge,
+.scopeBadgeHeader {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border-radius: 999px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--luma-text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.scopeBadge {
+  padding: 3px 7px;
+  font-size: 10.5px;
+}
+
+.scopeBadgeHeader {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.additionRowTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .settingsPageHeaderSubtitle {
@@ -414,19 +471,19 @@
 .navContainer {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 18px;
 }
 
 .group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .categoryHeader {
   font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.1px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--luma-text-muted);
   padding: 0 12px;
@@ -443,19 +500,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  min-height: 42px;
-  border-radius: 12px;
+  gap: 8px;
+  padding: 7px 12px;
+  min-height: 36px;
+  border-radius: 10px;
   color: var(--luma-colors-crater-base);
   transition:
     background-color var(--transition-duration) ease-out,
-    color var(--transition-duration) ease-out,
-    box-shadow var(--transition-duration) ease-out;
+    color var(--transition-duration) ease-out;
 }
 
 .navLink:hover {
-  background: var(--luma-colors-penumbra-base);
+  background: rgba(255, 255, 255, 0.045);
   color: var(--luma-colors-white);
 }
 
@@ -467,12 +523,27 @@
 .active {
   background: var(--luma-colors-penumbra-base);
   color: var(--luma-colors-white);
-  box-shadow: inset 3px 0 0 var(--luma-colors-beam-base);
+  padding-left: 16px;
+}
+
+.active::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--luma-colors-beam-base);
 }
 
 .linkLabel {
   font-size: 14px;
   font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .arrowIcon {

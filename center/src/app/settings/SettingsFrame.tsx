@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BackIcon } from "@/icons";
 import { Shell } from "@/components/Shell";
 import buttons from "@/components/buttons.module.css";
+import type { SettingsScope } from "./settingsRegistry";
 import { SettingsNav } from "./SettingsNav";
 import styles from "./settings.module.css";
 
@@ -14,6 +15,7 @@ export function SettingsFrame({
   title,
   group,
   description,
+  scope,
   backHref,
   backLabel,
   showAiMic = true,
@@ -23,6 +25,7 @@ export function SettingsFrame({
   title: string;
   group?: string;
   description?: string;
+  scope?: SettingsScope;
   backHref: string;
   backLabel: string;
   showAiMic?: boolean;
@@ -60,7 +63,14 @@ export function SettingsFrame({
                   <span className={styles.settingsPageHeaderSubtitle}>{group}</span>
                 </nav>
               ) : null}
-              <h1 className={styles.settingsPageHeaderTitle}>{title}</h1>
+              <div className={styles.settingsPageHeaderTitleRow}>
+                <h1 className={styles.settingsPageHeaderTitle}>{title}</h1>
+                {!overview && scope === "device" ? (
+                  <span className={styles.scopeBadgeHeader} title="Saved on the Pin itself; requires a USB or remote Pin connection">
+                    On Pin
+                  </span>
+                ) : null}
+              </div>
               {!overview && description ? (
                 <p className={styles.settingsPageHeaderDescription}>{description}</p>
               ) : null}

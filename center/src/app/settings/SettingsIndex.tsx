@@ -20,7 +20,12 @@ function SettingLinks({ group }: { group: SettingsGroup }) {
       {group.routes.map((route) => (
         <Link className={styles.settingsIndexRow} href={route.href} key={route.href}>
           <span className={styles.additionRowText}>
-            <span className={styles.additionRowTitle}>{route.label}</span>
+            <span className={styles.additionRowTitleRow}>
+              <span className={styles.additionRowTitle}>{route.label}</span>
+              {route.scope === "device" ? (
+                <span className={styles.scopeBadge}>On Pin</span>
+              ) : null}
+            </span>
             <span className={styles.additionRowDesc}>{route.description}</span>
           </span>
           <span className={styles.settingsIndexAction} aria-hidden="true">
