@@ -511,7 +511,18 @@ impl Engine {
         req: pb::SynapseUnderstandingRequest,
         tx: Sender<Result<pb::SynapseUnderstandingResponse, Status>>,
     ) {
-        self.run_with_system_addendum(req, tx, None).await;
+        self.run_with_options(req, tx, None, None).await;
+    }
+
+    /// Run one turn with optional out-of-band web chat history (only attached
+    /// by Center's `/demo-api/trace/stream`).
+    pub(crate) async fn run_with_web_history(
+        &self,
+        req: pb::SynapseUnderstandingRequest,
+        tx: Sender<Result<pb::SynapseUnderstandingResponse, Status>>,
+        web_history: Option<Vec<ChatMessage>>,
+    ) {
+        self.run_with_options(req, tx, None, web_history).await;
     }
 
     /// Run the text-only stateful adapter. This is deliberately separate from
@@ -521,15 +532,16 @@ impl Engine {
         req: pb::SynapseUnderstandingRequest,
         tx: Sender<Result<pb::SynapseUnderstandingResponse, Status>>,
     ) {
-        self.run_with_system_addendum(req, tx, Some(TEXT_ONLY_TRANSPORT_POLICY))
+        self.run_with_options(req, tx, Some(TEXT_ONLY_TRANSPORT_POLICY), None)
             .await;
     }
 
-    async fn run_with_system_addendum(
+    async fn run_with_options(
         &self,
         mut req: pb::SynapseUnderstandingRequest,
         tx: Sender<Result<pb::SynapseUnderstandingResponse, Status>>,
         system_addendum: Option<&str>,
+        web_history: Option<Vec<ChatMessage>>,
     ) {
         let mut run = ForegroundRun::with_budget(Transport::Legacy, RouteClass::A1, run_budget())
             .with_model(self.model.provenance());
@@ -737,7 +749,7 @@ impl Engine {
 
         // Reconstruct the conversation the model reasons over from the state the
         // device replayed (cosmos's legacy path is stateless per call).
-        let mut messages = build_history(&req, &self.tools.instructions);
+        let mut messages = build_history(&req, &self.tools.instructions, web_history.as_deref());
         // The vision gesture reaches the model as a policy line rather than as
         // pixels: `build_history` used to read only the text fields and drop
         // both `vision_requested` and `image_data`. Pushed here, not in
@@ -1876,11 +1888,22 @@ pub(super) fn trace_unoffered_tool(name: &str) {
 
 /// turn's utterance. cosmos's legacy server is stateless per call and reconstructs
 /// conversation state exactly this way.
+/// INFERRED Luma Center extension: prior user/assistant text turns supplied by
+/// Center's web Ai Mic chat via `tonic::Request::extensions`. Never carried on
+/// the stock gRPC wire, and never populates `SynapseDeviceContext` so Pin-only
+/// hardware actions and keyguard/confirmation gates stay completely isolated.
+#[derive(Clone, Debug)]
+pub(crate) struct WebChatHistory(pub Vec<ChatMessage>);
+
 /// Rebuild the chat transcript the model reasons over from the state the device
 /// replayed: prior turns (`device_context.turns`), `previous_answers`, and this
 /// turn's utterance. cosmos's legacy server is stateless per call and
 /// reconstructs conversation state exactly this way.
-fn build_history(req: &pb::SynapseUnderstandingRequest, instructions: &str) -> Vec<ChatMessage> {
+fn build_history(
+    req: &pb::SynapseUnderstandingRequest,
+    instructions: &str,
+    web_history: Option<&[ChatMessage]>,
+) -> Vec<ChatMessage> {
     // The same pointer that selects the tool subset selects the prompt: cosmos's
     // server resolved `tool_set_version` to BOTH. Giving a capability child the
     // narrow tool list without its narrow guidance is half the topology.
@@ -1938,6 +1961,16 @@ fn build_history(req: &pb::SynapseUnderstandingRequest, instructions: &str) -> V
         }
     }
 
+    if req.device_context.is_none()
+        && let Some(history) = web_history
+    {
+        for turn in history {
+            if matches!(turn.role, Role::User | Role::Assistant) && !turn.content.is_empty() {
+                messages.push(turn.clone());
+            }
+        }
+    }
+
     for prior in &req.previous_answers {
         if !prior.is_empty() {
             messages.push(ChatMessage::assistant(prior.clone()));
@@ -1952,13 +1985,15 @@ fn build_history(req: &pb::SynapseUnderstandingRequest, instructions: &str) -> V
     //
     // Push it only when the replayed transcript does not already end in it. The
     // device's `repaired_request` is the authoritative text where it differs, and
-    // `replay` above already preferred it.
+    // `replay` above already preferred it. Web chat history never replays the
+    // live turn, so repeated questions on web chat always append cleanly.
     let utterance = current_utterance(req);
-    let already_replayed = messages
-        .iter()
-        .rev()
-        .find(|m| m.role == Role::User)
-        .is_some_and(|m| m.content == utterance);
+    let already_replayed = req.device_context.is_some()
+        && messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::User)
+            .is_some_and(|m| m.content == utterance);
     if !already_replayed && !utterance.is_empty() {
         messages.push(ChatMessage::user(utterance.to_owned()));
     }

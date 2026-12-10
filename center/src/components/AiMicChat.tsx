@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import styles from "@/app/talk/talk.module.css";
 import { StatusChip } from "./Status";
@@ -125,16 +125,63 @@ export function AssistantStatusChip({ className }: { className?: string }) {
   );
 }
 
-export function AiMicChat({ autoListen = false, active = true }: { autoListen?: boolean; active?: boolean }) {
+const STARTER_PROMPTS = [
+  "Show my notes",
+  "What’s in the news today?",
+  "Help me draft a note",
+] as const;
+
+const STEP_LABELS: Record<string, string> = {
+  web_search: "Searching the web",
+  ask_online: "Researching online",
+  recall_memory: "Checking your notes",
+  remember: "Saving note",
+  weather: "Checking weather",
+  weather_forecast: "Checking forecast",
+  places: "Checking Maps",
+  directions: "Checking route",
+  ask_os3: "Asking OS3",
+  ask_muse: "Asking Muse",
+  wolfram: "Computing with Wolfram",
+  nutrition: "Checking nutrition",
+  music_discover: "Finding music",
+};
+
+function stepLabel(name: string): string {
+  const mapped = STEP_LABELS[name];
+  if (mapped) return mapped;
+  return name.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function formatStepTime(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+}
+
+export function AiMicChat({
+  autoListen = false,
+  active = true,
+  resetNonce = 0,
+  onHasTurnsChange,
+}: {
+  autoListen?: boolean;
+  active?: boolean;
+  resetNonce?: number;
+  onHasTurnsChange?: (hasTurns: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [voice, setVoice] = useState(true);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const { data: status } = useAssistantStatus();
   const [listening, setListening] = useState(false);
   // Held in state, not a ref: a ref never re-renders, so the Talk button used to
   // stay hidden on first paint even where speech input is supported.
   const [speechSupported, setSpeechSupported] = useState(false);
+  const turnsRef = useRef<Turn[]>([]);
+  turnsRef.current = turns;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   /** The object URL behind `audioRef`, so an unmount mid-playback can revoke it. */
   const audioUrlRef = useRef<string | null>(null);
@@ -232,6 +279,45 @@ export function AiMicChat({ autoListen = false, active = true }: { autoListen?: 
     if (!voice) stopSpeech();
   }, [voice, stopSpeech]);
 
+  useEffect(() => {
+    onHasTurnsChange?.(turns.length > 0);
+  }, [turns.length, onHasTurnsChange]);
+
+  const initialResetNonceRef = useRef(resetNonce);
+  useEffect(() => {
+    if (resetNonce === initialResetNonceRef.current) return;
+    initialResetNonceRef.current = resetNonce;
+    streamAbortRef.current?.abort();
+    recognitionRef.current?.abort();
+    setListening(false);
+    stopSpeech();
+    setBusy(false);
+    setTurns([]);
+    setDraft("");
+    window.requestAnimationFrame(() => composerInputRef.current?.focus());
+  }, [resetNonce, stopSpeech]);
+
+  const stopTurn = useCallback(() => {
+    streamAbortRef.current?.abort();
+    stopSpeech();
+    setTurns((cur) =>
+      cur.map((t) => (t.streaming ? { ...t, streaming: false, text: t.text || "Stopped." } : t)),
+    );
+    setBusy(false);
+  }, [stopSpeech]);
+
+  const copyReply = useCallback(async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => {
+        setCopiedId((current) => (current === id ? null : current));
+      }, 1500);
+    } catch {
+      // Clipboard API may be unavailable in non-secure contexts.
+    }
+  }, []);
+
   const speak = useCallback(
     async (text: string): Promise<void> => {
       if (!canSpeakRef.current || !status?.speech || !text.trim() || !liveRef.current) return;
@@ -277,6 +363,11 @@ export function AiMicChat({ autoListen = false, active = true }: { autoListen?: 
     async (message: string) => {
       const text = message.trim();
       if (!text || busy) return;
+      const history = turnsRef.current
+        .filter((t) => !t.streaming && t.text.trim().length > 0)
+        .slice(-16)
+        .map((t) => ({ role: t.role, text: t.text }));
+
       setDraft("");
       setBusy(true);
       setTurns((cur) => [...cur, { id: crypto.randomUUID(), role: "you", text, steps: [], streaming: false }]);
@@ -292,7 +383,7 @@ export function AiMicChat({ autoListen = false, active = true }: { autoListen?: 
         const res = await fetch("/api/assistant/stream", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify(history.length > 0 ? { text, history } : { text }),
           signal: controller.signal,
         });
         if (!res.ok || !res.body) throw new Error("The assistant could not answer.");
@@ -338,6 +429,14 @@ export function AiMicChat({ autoListen = false, active = true }: { autoListen?: 
           streaming: false,
           text: t.text || assistantCompletionMessage(t.steps),
         }));
+        if (reply.trim()) {
+          // A turn answered here is recorded in Cosmos (and may have saved a
+          // note). Refresh Memories, Notes, and My Data right away so the user
+          // sees it without waiting for the next background poll.
+          void queryClient.invalidateQueries({ queryKey: ["memories-dashboard"] });
+          void queryClient.invalidateQueries({ queryKey: ["notes"] });
+          void queryClient.invalidateQueries({ queryKey: ["mydata-overview"] });
+        }
         if (voice && status?.speech && reply.trim()) {
           await cueSpoken;
           if (!controller.signal.aborted) await speak(reply);
@@ -355,7 +454,7 @@ export function AiMicChat({ autoListen = false, active = true }: { autoListen?: 
         setBusy(false);
       }
     },
-    [busy, voice, status?.speech, speak],
+    [busy, voice, status?.speech, speak, queryClient],
   );
 
   useEffect(() => { askRef.current = ask; }, [ask]);
@@ -404,25 +503,90 @@ export function AiMicChat({ autoListen = false, active = true }: { autoListen?: 
         {turns.length === 0 && (
           <div className={styles.empty}>
             <p>{listening ? "Listening…" : "Ask anything"}</p>
+            {!listening && status?.assistant !== false ? (
+              <div className={styles.chips}>
+                {STARTER_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className={styles.chipsButton}
+                    onClick={() => void ask(prompt)}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         )}
         {/* Only "you" turns are styled differently. There is no `.cosmos` class,
             and indexing for one produced className="undefined". */}
-        {turns.map((t) => (
-          <article key={t.id} className={`${styles.turn} ${t.role === "you" ? styles.you : ""}`}>
-            <span className={styles.who}>{t.role === "you" ? "You" : "Ai Mic"}</span>
-            <div className={styles.body}>
-              {t.cue && <p className={styles.cue} role="status">{t.cue}</p>}
-              {t.text ? <p className={styles.say}>{t.text}</p>
-                : t.streaming && !t.cue ? (
+        {turns.map((t) => {
+          const toolSteps = t.steps.filter((step) => step.kind === "action");
+          const latestTool = toolSteps[toolSteps.length - 1];
+          const answerStep = t.steps.find((step) => step.kind === "answer");
+          const elapsedLabel = formatStepTime(answerStep?.elapsed_ms ?? latestTool?.elapsed_ms ?? 0);
+          return (
+            <article key={t.id} className={`${styles.turn} ${t.role === "you" ? styles.you : ""}`}>
+              <span className={styles.who}>{t.role === "you" ? "You" : "Ai Mic"}</span>
+              <div className={styles.body}>
+                {t.cue && <p className={styles.cue} role="status">{t.cue}</p>}
+                {t.text ? (
+                  <>
+                    <p className={styles.say}>{t.text}</p>
+                    {t.role === "cosmos" && !t.streaming ? (
+                      <>
+                        {toolSteps.length > 0 ? (
+                          <details className={styles.trace}>
+                            <summary>
+                              {toolSteps.length === 1 ? "1 tool" : `${toolSteps.length} tools`}
+                              {elapsedLabel ? ` · ${elapsedLabel}` : ""}
+                            </summary>
+                            <ol>
+                              {toolSteps.map((step, index) => (
+                                <li key={`${step.name}-${index}`}>
+                                  <span className={styles.stepName}>{stepLabel(step.name)}</span>
+                                  {step.elapsed_ms > 0 ? (
+                                    <span className={styles.obs}> · {formatStepTime(step.elapsed_ms)}</span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ol>
+                          </details>
+                        ) : null}
+                        <div className={styles.turnActions}>
+                          <button
+                            type="button"
+                            className={styles.turnAction}
+                            onClick={() => void copyReply(t.id, t.text)}
+                          >
+                            {copiedId === t.id ? "Copied" : "Copy"}
+                          </button>
+                          {status?.speech && !busy ? (
+                            <button
+                              type="button"
+                              className={styles.turnAction}
+                              onClick={() => void speak(t.text)}
+                            >
+                              Listen
+                            </button>
+                          ) : null}
+                        </div>
+                      </>
+                    ) : null}
+                  </>
+                ) : t.streaming && !t.cue ? (
                   <div className={styles.thinking} role="status">
-                    <StatusChip tone="live" label="Working" />
+                    <StatusChip
+                      tone="live"
+                      label={latestTool ? `${stepLabel(latestTool.name)}…` : "Working"}
+                    />
                   </div>
-                )
-                : null}
-            </div>
-          </article>
-        ))}
+                ) : null}
+              </div>
+            </article>
+          );
+        })}
       </div>
 
       <form
@@ -460,7 +624,19 @@ export function AiMicChat({ autoListen = false, active = true }: { autoListen?: 
             ●
           </button>
         ) : null}
-        <button type="submit" className={styles.send} disabled={!draft.trim() || busy} aria-label="Send">↗</button>
+        {busy ? (
+          <button
+            type="button"
+            className={styles.stopButton}
+            onClick={stopTurn}
+            aria-label="Stop"
+            title="Stop"
+          >
+            ■
+          </button>
+        ) : (
+          <button type="submit" className={styles.send} disabled={!draft.trim()} aria-label="Send">↗</button>
+        )}
       </form>
     </>
   );

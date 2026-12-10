@@ -575,7 +575,9 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
   const [saving, setSaving] = useState(false);
   const [codexBusy, setCodexBusy] = useState(false);
   const [testing, setTesting] = useState<IntegrationTestTarget>();
-  const [testResults, setTestResults] = useState<Partial<Record<IntegrationTestTarget, "Working" | "Failed">>>({});
+  const [testResults, setTestResults] = useState<
+    Partial<Record<IntegrationTestTarget, { ok: boolean; label: string }>>
+  >({});
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string; signIn?: boolean }>();
   const [deviceCode, setDeviceCode] = useState<DeviceCode>();
   const [now, setNow] = useState(Date.now());
@@ -791,16 +793,19 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
       return next;
     });
     try {
-      await persist();
+      if (dirty) await persist();
+      const started = performance.now();
       const result = await responseJson<IntegrationTestView>(await fetch("/api/admin/integrations/test", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ target }),
       }));
-      setTestResults((current) => ({ ...current, [target]: "Working" }));
-      setMessage({ tone: "ok", text: result.message });
+      const elapsedMs = Math.max(1, Math.round(performance.now() - started));
+      const timing = elapsedMs >= 1000 ? `${(elapsedMs / 1000).toFixed(1)}s` : `${elapsedMs}ms`;
+      setTestResults((current) => ({ ...current, [target]: { ok: true, label: `Working · ${timing}` } }));
+      setMessage({ tone: "ok", text: `${result.message} (${timing})` });
     } catch (error) {
-      setTestResults((current) => ({ ...current, [target]: "Failed" }));
+      setTestResults((current) => ({ ...current, [target]: { ok: false, label: "Failed" } }));
       const failure = failureMessage(
         error,
         "Your session expired, so nothing was tested.",
@@ -969,8 +974,8 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
           {testing === target ? "Testing…" : "Test"}
         </button>
         {result ? (
-          <span className={styles.testResult} data-tone={result === "Working" ? "ok" : "error"} role="status">
-            {result}
+          <span className={styles.testResult} data-tone={result.ok ? "ok" : "error"} role="status">
+            {result.label}
           </span>
         ) : null}
       </span>
@@ -1052,7 +1057,19 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
         <fieldset className={styles.integrationSettings} disabled={saving || testing !== undefined}>
           <details className={styles.integrationGroup} open={!view.assistant.configured}>
             <summary className={styles.integrationIntro}>
-              <span><strong>Assistant</strong><small>Choose how your Pin answers and searches your photos.</small></span>
+              <span>
+                <strong>Assistant</strong>
+                <small>
+                  {view.assistant.configured
+                    ? [
+                        view.assistant.profile,
+                        view.assistant.model || null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "Connected"
+                    : "Choose how your Pin answers and searches your photos."}
+                </small>
+              </span>
               <span className={styles.integrationIntroActions}>
                 <StatusChip tone={view.assistant.configured ? "live" : "off"} label={view.assistant.configured ? "Connected" : "Needs setup"} />
               </span>

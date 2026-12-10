@@ -300,6 +300,10 @@ async fn search_searxng(
     let url = searxng_url(base_url, query)?;
     let response = http()
         .get(url)
+        // SearXNG logs `botdetection: X-Forwarded-For nor X-Real-IP header is set!`
+        // on internal container calls unless a forwarding address is present.
+        .header("X-Forwarded-For", "127.0.0.1")
+        .header("X-Real-IP", "127.0.0.1")
         .timeout(timeout)
         .send()
         .await

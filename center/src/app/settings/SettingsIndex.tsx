@@ -11,29 +11,42 @@ import {
   type SettingsGroup,
 } from "./settingsRegistry";
 import { useOperatorEntitlement } from "./useOperatorEntitlement";
+import { useAssistantStatus } from "@/components/AiMicChat";
 import { COMMUNITY_DISCORD_URL } from "@/lib/community";
 import { formatLastSeen } from "@/lib/format";
 import { useDeviceStatus, usePairedPins } from "@/lib/queries";
 
-function SettingLinks({ group }: { group: SettingsGroup }) {
+function SettingLinks({
+  group,
+  assistantModel,
+}: {
+  group: SettingsGroup;
+  assistantModel?: string;
+}) {
   return (
     <div>
-      {group.routes.map((route) => (
-        <Link className={styles.settingsIndexRow} href={route.href} key={route.href}>
-          <span className={styles.additionRowText}>
-            <span className={styles.additionRowTitleRow}>
-              <span className={styles.additionRowTitle}>{route.label}</span>
-              {route.scope === "device" ? (
-                <span className={styles.scopeBadge}>On Pin</span>
-              ) : null}
+      {group.routes.map((route) => {
+        const badge =
+          route.scope === "device"
+            ? "On Pin"
+            : route.href === "/settings/account/services" && assistantModel
+              ? assistantModel
+              : null;
+        return (
+          <Link className={styles.settingsIndexRow} href={route.href} key={route.href}>
+            <span className={styles.additionRowText}>
+              <span className={styles.additionRowTitleRow}>
+                <span className={styles.additionRowTitle}>{route.label}</span>
+                {badge ? <span className={styles.scopeBadge}>{badge}</span> : null}
+              </span>
+              <span className={styles.additionRowDesc}>{route.description}</span>
             </span>
-            <span className={styles.additionRowDesc}>{route.description}</span>
-          </span>
-          <span className={styles.settingsIndexAction} aria-hidden="true">
-            <ChevronLeft size={16} />
-          </span>
-        </Link>
-      ))}
+            <span className={styles.settingsIndexAction} aria-hidden="true">
+              <ChevronLeft size={16} />
+            </span>
+          </Link>
+        );
+      })}
     </div>
   );
 }
@@ -123,6 +136,14 @@ export function SettingsIndex() {
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const operator = useOperatorEntitlement();
+  const assistant = useAssistantStatus();
+  const assistantModel =
+    assistant.data?.assistant &&
+    assistant.data.model &&
+    assistant.data.model !== "unknown" &&
+    assistant.data.model !== "unreachable"
+      ? assistant.data.model
+      : undefined;
   const searching = query.trim().length > 0;
 
   const visibleGroups = useMemo(
@@ -233,7 +254,7 @@ export function SettingsIndex() {
                   <h2>{group.header}</h2>
                   <p>{group.description}</p>
                 </div>
-                <SettingLinks group={group} />
+                <SettingLinks group={group} assistantModel={assistantModel} />
               </section>
             ),
           )}

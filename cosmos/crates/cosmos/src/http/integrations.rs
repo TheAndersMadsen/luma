@@ -519,9 +519,7 @@ pub(super) async fn test_integration(
     State(state): State<HttpState>,
     Json(request): Json<IntegrationTestRequest>,
 ) -> Result<Json<IntegrationTestView>, DemoError> {
-    use crate::backends::azure_speech::{
-        AzureSpeechClient, SpeechAudioFormat, SpeechSynthesisBackend,
-    };
+    use crate::backends::azure_speech::{AzureSpeechClient, SpeechAudioFormat};
 
     require_admin(&headers)?;
     let config = state.integrations.snapshot();
@@ -572,7 +570,7 @@ pub(super) async fn test_integration(
                 return false;
             };
             client
-                .synthesize("Cosmos is ready.", SpeechAudioFormat::Raw24Khz16BitMonoPcm)
+                .synthesize_uncached("Cosmos is ready.", SpeechAudioFormat::Raw24Khz16BitMonoPcm)
                 .await
                 .is_ok()
         }),

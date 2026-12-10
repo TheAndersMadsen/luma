@@ -2318,6 +2318,10 @@ impl Store for MemoryStore {
                 && (m.uuid == uuid_or_id || m.numeric_id.to_string() == uuid_or_id)
             {
                 m.deleted = Some(now);
+                m.thumbnails.clear();
+                m.bursts.clear();
+                m.encrypted_location = None;
+                m.metadata.photo_metadatas.clear();
                 deleted = true;
                 break;
             }

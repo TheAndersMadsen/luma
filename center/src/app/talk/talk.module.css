@@ -86,6 +86,30 @@
 
 .thinking { display: flex; align-items: center; margin: 0; min-height: 32px; }
 
+.turnActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.turnAction {
+  composes: buttonQuietSmall from "../../components/controls.module.css";
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.stopButton {
+  composes: buttonQuietSmall from "../../components/controls.module.css";
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--luma-colors-solar-base, #fff);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
 /* The composer is a panel, so it uses the one panel edge. */
 .composer {
   composes: surface from "../../components/controls.module.css";

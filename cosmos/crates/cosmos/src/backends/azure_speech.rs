@@ -5,8 +5,9 @@
 //! host, rejects redirects, bounds text/audio sizes, and maps all four stock
 //! protobuf audio formats one-to-one onto Azure output formats.
 
+use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
@@ -18,17 +19,67 @@ const REGION_ENV: &str = "COSMOS_AZURE_SPEECH_REGION";
 const VOICE_ENV: &str = "COSMOS_AZURE_SPEECH_VOICE";
 const DEFAULT_VOICE: &str = "en-US-AvaMultilingualNeural";
 static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
+static TTS_CACHE: OnceLock<Mutex<TtsPhraseCache>> = OnceLock::new();
 const MAX_TEXT_BYTES: usize = 8 * 1024;
 const MAX_UNARY_AUDIO_BYTES: usize = 4 * 1024 * 1024 - 128;
 const MAX_STREAM_AUDIO_BYTES: usize = 16 * 1024 * 1024;
+/// Bounded in-memory cache for short recurring spoken phrases (interstitial
+/// cues, confirmations, and canned Pin prompts). Keyed by `(endpoint, voice,
+/// format, trimmed_text)` so credential/region/voice changes never serve stale
+/// audio, and bounded to <= 64 short phrases (<= 16 MiB worst-case).
+const MAX_CACHED_TEXT_BYTES: usize = 160;
+const MAX_CACHED_AUDIO_BYTES: usize = 256 * 1024;
+const MAX_CACHED_ENTRIES: usize = 64;
 /// Azure's short-audio speech-to-text REST cap (~60 s of 16 kHz mono PCM).
 const MAX_STT_AUDIO_BYTES: usize = 4 * 1024 * 1024;
 const STREAM_CHUNK_BYTES: usize = 48 * 1024;
 
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct TtsCacheKey {
+    endpoint: String,
+    voice: String,
+    format: SpeechAudioFormat,
+    text: String,
+}
+
+#[derive(Default)]
+struct TtsPhraseCache {
+    entries: HashMap<TtsCacheKey, Vec<u8>>,
+    order: VecDeque<TtsCacheKey>,
+}
+
+impl TtsPhraseCache {
+    fn get(&self, key: &TtsCacheKey) -> Option<Vec<u8>> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: TtsCacheKey, audio: Vec<u8>) {
+        if audio.is_empty() || audio.len() > MAX_CACHED_AUDIO_BYTES {
+            return;
+        }
+        if let Some(existing) = self.entries.get_mut(&key) {
+            *existing = audio;
+            return;
+        }
+        while self.entries.len() >= MAX_CACHED_ENTRIES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, audio);
+    }
+}
+
+fn tts_cache() -> &'static Mutex<TtsPhraseCache> {
+    TTS_CACHE.get_or_init(|| Mutex::new(TtsPhraseCache::default()))
+}
+
 pub type SpeechAudioStream =
     Pin<Box<dyn Stream<Item = Result<Vec<u8>, AzureSpeechError>> + Send + 'static>>;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SpeechAudioFormat {
     Riff16Khz16BitMonoPcm,
     Raw16Khz16BitMonoPcm,
@@ -207,9 +258,24 @@ fn refused(status: u16) -> AzureSpeechError {
     }
 }
 
-#[tonic::async_trait]
-impl SpeechSynthesisBackend for AzureSpeechClient {
-    async fn synthesize(
+impl AzureSpeechClient {
+    fn cache_key(&self, text: &str, format: SpeechAudioFormat) -> Option<TtsCacheKey> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() || trimmed.len() > MAX_CACHED_TEXT_BYTES {
+            return None;
+        }
+        Some(TtsCacheKey {
+            endpoint: self.endpoint.clone(),
+            voice: self.voice.as_ref().to_owned(),
+            format,
+            text: trimmed.to_owned(),
+        })
+    }
+
+    /// Synthesize directly against Azure Speech without reading or populating
+    /// the short-phrase cache (used by Settings → Test so the probe always hits
+    /// Azure live).
+    pub async fn synthesize_uncached(
         &self,
         text: &str,
         format: SpeechAudioFormat,
@@ -237,12 +303,48 @@ impl SpeechSynthesisBackend for AzureSpeechClient {
         }
         Ok(audio)
     }
+}
+
+#[tonic::async_trait]
+impl SpeechSynthesisBackend for AzureSpeechClient {
+    async fn synthesize(
+        &self,
+        text: &str,
+        format: SpeechAudioFormat,
+    ) -> Result<Vec<u8>, AzureSpeechError> {
+        let cache_key = self.cache_key(text, format);
+        if let Some(key) = cache_key.as_ref()
+            && let Ok(cache) = tts_cache().lock()
+            && let Some(cached) = cache.get(key)
+        {
+            return Ok(cached);
+        }
+        let audio = self.synthesize_uncached(text, format).await?;
+        if let Some(key) = cache_key
+            && audio.len() <= MAX_CACHED_AUDIO_BYTES
+            && let Ok(mut cache) = tts_cache().lock()
+        {
+            cache.insert(key, audio.clone());
+        }
+        Ok(audio)
+    }
 
     async fn synthesize_stream(
         &self,
         text: &str,
         format: SpeechAudioFormat,
     ) -> Result<SpeechAudioStream, AzureSpeechError> {
+        let cache_key = self.cache_key(text, format);
+        if let Some(key) = cache_key.as_ref()
+            && let Ok(cache) = tts_cache().lock()
+            && let Some(cached) = cache.get(key)
+        {
+            let chunks: Vec<Result<Vec<u8>, AzureSpeechError>> = cached
+                .chunks(STREAM_CHUNK_BYTES)
+                .map(|part| Ok(part.to_vec()))
+                .collect();
+            return Ok(Box::pin(tokio_stream::iter(chunks)));
+        }
         let mut response = self.start_request(text, format).await?;
         if response
             .content_length()
@@ -254,6 +356,7 @@ impl SpeechSynthesisBackend for AzureSpeechClient {
         tokio::spawn(async move {
             let mut total = 0usize;
             let mut saw_audio = false;
+            let mut cache_buf = cache_key.as_ref().map(|_| Vec::new());
             loop {
                 match response.chunk().await {
                     Ok(Some(chunk)) => {
@@ -266,6 +369,13 @@ impl SpeechSynthesisBackend for AzureSpeechClient {
                             let _ = tx.send(Err(AzureSpeechError::ResponseTooLarge)).await;
                             break;
                         }
+                        if let Some(buf) = cache_buf.as_mut() {
+                            if buf.len().saturating_add(chunk.len()) <= MAX_CACHED_AUDIO_BYTES {
+                                buf.extend_from_slice(&chunk);
+                            } else {
+                                cache_buf = None;
+                            }
+                        }
                         for part in chunk.chunks(STREAM_CHUNK_BYTES) {
                             if tx.send(Ok(part.to_vec())).await.is_err() {
                                 return;
@@ -275,6 +385,10 @@ impl SpeechSynthesisBackend for AzureSpeechClient {
                     Ok(None) => {
                         if !saw_audio {
                             let _ = tx.send(Err(AzureSpeechError::Unavailable)).await;
+                        } else if let (Some(key), Some(audio)) = (cache_key, cache_buf)
+                            && let Ok(mut cache) = tts_cache().lock()
+                        {
+                            cache.insert(key, audio);
                         }
                         break;
                     }
