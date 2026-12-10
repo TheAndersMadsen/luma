@@ -178,10 +178,10 @@ test("the device reads use Cosmos, not the operator's admin roster", async () =>
     read("app/api/devices/[deviceId]/block/route.ts"),
     read("server/domain/account.ts"),
   ]);
-  assert.doesNotMatch(status, /demo-api|adminAuthHeaders|COSMOS_ADMIN/u);
+  assert.doesNotMatch(status, /\/admin\/|demo-api|adminAuthHeaders|COSMOS_ADMIN/u);
   const pairGet = /export async function GET\(\) \{([\s\S]*?)\n\}/u.exec(pair)?.[1] ?? "";
   assert.ok(pairGet.length > 0);
-  assert.doesNotMatch(pairGet, /demo-api|adminAuthHeaders/u);
+  assert.doesNotMatch(pairGet, /\/admin\/|demo-api|adminAuthHeaders/u);
   assert.match(pairGet, /getDevices\(\)/u);
   assert.match(block, /isSameOriginRequest\(request\)/u);
   assert.doesNotMatch(domain, /\bServices\.|\bcall\(|adminAuthHeaders/u);

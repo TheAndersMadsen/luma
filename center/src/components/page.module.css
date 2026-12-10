@@ -20,10 +20,10 @@
 .titleRow { display: flex; align-items: baseline; gap: 12px; }
 .header h1 {
   margin: 0;
-  font-size: clamp(30px, 4vw, 44px);
+  font-size: clamp(28px, 3vw, 34px);
   font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.035em;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
 }
 .header p {
   max-width: 640px;
@@ -56,7 +56,7 @@
   width: 40px;
   height: 40px;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--luma-radius-control);
   background: var(--luma-colors-eclipse-base);
   color: var(--luma-colors-crater-base);
 }
@@ -69,7 +69,7 @@
 @media (max-width: 700px) {
   .page { padding: 0 16px; }
   .header { align-items: flex-start; flex-direction: column; gap: 16px; }
-  .header h1 { font-size: 32px; }
+  .header h1 { font-size: 28px; }
   .actions { width: 100%; }
   .listRow { grid-template-columns: auto minmax(0, 1fr) auto; padding-inline: 16px; }
   .listValue { grid-column: 2; text-align: left; }

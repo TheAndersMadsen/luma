@@ -77,7 +77,7 @@ fn sanitize_web_history(turns: Vec<DemoHistoryTurn>) -> Vec<crate::assistant::ll
         .collect()
 }
 
-/// A `/demo-api/trace` turn. Only the operator's trace takes a conversation:
+/// An `/assistant/trace` turn. Only the operator's trace takes a conversation:
 /// the chat, stream, and speech routes keep one fresh turn per request.
 #[derive(Deserialize)]
 pub(super) struct DemoTraceRequest {
@@ -165,7 +165,7 @@ fn validate_demo_text(text: String, max_bytes: usize) -> Result<String, DemoErro
     if text.len() > max_bytes {
         return Err(demo_error(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "That message is too long for the demo.",
+            "That message is too long.",
         ));
     }
     Ok(text)
@@ -180,7 +180,7 @@ pub(super) async fn demo_chat(
     let demo = state.demo.ok_or_else(|| {
         demo_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "The Cosmos demo is unavailable.",
+            "The Cosmos assistant is unavailable.",
         )
     })?;
     let mut request = Request::new(ServerStatefulUnderstandRequest {
@@ -466,7 +466,7 @@ pub(super) async fn demo_trace(
     let demo = state.demo.ok_or_else(|| {
         demo_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "The Cosmos demo is unavailable.",
+            "The Cosmos assistant is unavailable.",
         )
     })?;
     let mut response = trace_turn(
@@ -667,7 +667,7 @@ pub(super) async fn demo_trace_stream(
     let demo = state.demo.ok_or_else(|| {
         demo_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "The Cosmos demo is unavailable.",
+            "The Cosmos assistant is unavailable.",
         )
     })?;
 
@@ -968,7 +968,7 @@ mod tests {
         let (status, body) = post_as(
             app(store.clone(), keys.clone()),
             Some("alice"),
-            "/demo-api/trace",
+            "/assistant/trace",
             "Ask OS3 to inspect the synthetic Mac fixture.",
         )
         .await;
@@ -981,7 +981,7 @@ mod tests {
         let (status, body) = post_as(
             app(store.clone(), keys.clone()),
             Some("bob"),
-            "/demo-api/trace",
+            "/assistant/trace",
             "What did OS3 find?",
         )
         .await;
@@ -994,7 +994,7 @@ mod tests {
         let (status, body) = post_as(
             app(store.clone(), keys.clone()),
             Some("alice"),
-            "/demo-api/trace",
+            "/assistant/trace",
             "What did OS3 find?",
         )
         .await;
@@ -1016,7 +1016,7 @@ mod tests {
         let (status, body) = post_as(
             app(store, keys),
             Some("alice"),
-            "/demo-api/trace",
+            "/assistant/trace",
             "What did OS3 find?",
         )
         .await;
@@ -1072,16 +1072,16 @@ mod tests {
         assert_eq!(multilingual.len(), 6_003);
         for (path, text, expected) in [
             (
-                "/demo-api/speech",
+                "/assistant/speech",
                 multilingual.as_str(),
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             (
-                "/demo-api/chat",
+                "/assistant/chat",
                 multilingual.as_str(),
                 StatusCode::PAYLOAD_TOO_LARGE,
             ),
-            ("/demo-api/speech", "", StatusCode::BAD_REQUEST),
+            ("/assistant/speech", "", StatusCode::BAD_REQUEST),
         ] {
             let response = app
                 .clone()
@@ -1101,7 +1101,7 @@ mod tests {
             .oneshot(
                 axum::http::Request::builder()
                     .method("POST")
-                    .uri("/demo-api/speech")
+                    .uri("/assistant/speech")
                     .header("content-type", "application/json")
                     .body(Body::from(
                         serde_json::json!({"text":"x".repeat(6_005)}).to_string(),
@@ -1128,7 +1128,7 @@ mod tests {
         const RAW: &str = "OS3 replied: **Battery is at 82%.**\n  LUMA-OS3-ROUND-A. Try [café](https://example.invalid).";
         const SPOKEN: &str = "OS3 replied: Battery is at 82%. LUMA-OS3-ROUND-A. Try café.";
         let app = Router::new().route(
-            "/demo-api/trace",
+            "/assistant/trace",
             post(
                 |headers: HeaderMap, Json(payload): Json<DemoTraceRequest>| async move {
                     trace_turn(
@@ -1182,7 +1182,7 @@ mod tests {
             .oneshot(
                 axum::http::Request::builder()
                     .method("POST")
-                    .uri("/demo-api/trace")
+                    .uri("/assistant/trace")
                     .header(header::CONTENT_TYPE, "application/json")
                     .body(Body::from(r#"{"text":"What did OS3 find?"}"#))
                     .unwrap(),

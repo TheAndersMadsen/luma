@@ -16,17 +16,18 @@
 .head { text-align: center; padding: 8px 0 20px; }
 .head h1 {
   margin: 0;
-  font-size: 28px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--luma-colors-solar-base, #fff);
+  font-size: clamp(28px, 3vw, 34px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--luma-colors-solar-base);
 }
 .head p {
   margin: 8px auto 0;
   max-width: 460px;
   font-size: 14px;
   line-height: 1.5;
-  color: var(--luma-colors-crater-base, #a9abab);
+  color: var(--luma-colors-crater-base);
 }
 
 /* The assistant's own readiness, said out loud rather than hidden in a title. */
@@ -44,12 +45,10 @@
   flex-direction: column;
   gap: 4px;
   padding: 8px 2px 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--luma-colors-iron-base) transparent;
 }
 
 .empty { margin: auto; text-align: center; padding: 28px 12px; }
-.empty p { margin: 0 0 16px; color: var(--luma-colors-apollo-base, #e2e2e0); font-size: 16px; }
+.empty p { margin: 0 0 16px; color: var(--luma-colors-apollo-base); font-size: 16px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .chipsButton { composes: buttonQuiet from "../../components/controls.module.css"; }
 
@@ -57,10 +56,10 @@
 .turn:first-child { border-top: 0; }
 .who { padding-top: 3px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--luma-text-muted); }
 .body { min-width: 0; }
-.you .say { color: var(--luma-colors-crater-base, #a9abab); }
-.say { margin: 0; font-size: 16px; font-weight: 400; line-height: 1.5; color: var(--luma-colors-solar-base, #fff); white-space: pre-wrap; overflow-wrap: anywhere; }
+.you .say { color: var(--luma-colors-crater-base); }
+.say { margin: 0; font-size: 16px; font-weight: 400; line-height: 1.5; color: var(--luma-colors-solar-base); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.cue { margin: 0 0 10px; color: var(--luma-colors-crater-base, #a9abab); font-size: 13px; }
+.cue { margin: 0 0 10px; color: var(--luma-colors-crater-base); font-size: 13px; }
 
 .trace { margin: 12px 0 0; }
 .trace summary {
@@ -70,7 +69,7 @@
   border-radius: 999px;
   background: var(--luma-colors-button-background-dark-secondary-base);
   font-size: 12px;
-  color: var(--luma-colors-crater-base, #a9abab);
+  color: var(--luma-colors-crater-base);
   list-style: none;
   transition: color var(--transition-duration) ease-out,
     background-color var(--transition-duration) ease-out;
@@ -79,10 +78,10 @@
 .trace summary::-webkit-details-marker { display: none; }
 .trace ol { list-style: none; margin: 8px 0 0; padding: 0 0 0 2px; display: flex; flex-direction: column; gap: 6px; }
 .trace li { font-size: 12px; }
-.stepName { font-family: ui-monospace, monospace; color: var(--luma-colors-apollo-base, #e2e2e0); }
+.stepName { font-family: ui-monospace, monospace; color: var(--luma-colors-apollo-base); }
 /* Placement only, the marker itself is <StatusChip variant="tag">. */
 .srcTag { margin-left: 8px; }
-.obs { margin: 4px 0 0; color: var(--luma-colors-crater-base, #a9abab); font-size: 12px; line-height: 1.45; }
+.obs { margin: 4px 0 0; color: var(--luma-colors-crater-base); font-size: 12px; line-height: 1.45; }
 
 .thinking { display: flex; align-items: center; margin: 0; min-height: 32px; }
 
@@ -106,7 +105,7 @@
   min-width: 44px;
   min-height: 44px;
   padding: 0 12px;
-  color: var(--luma-colors-solar-base, #fff);
+  color: var(--luma-colors-solar-base);
   border-color: rgba(255, 255, 255, 0.22);
 }
 
@@ -124,7 +123,7 @@
    composed resting one regardless of stylesheet order. */
 .composer.composer:focus-within { box-shadow: var(--focused-outline-shadow); }
 
-.composerInput { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; padding: 10px 12px; color: var(--luma-colors-solar-base, #fff); font: inherit; }
+.composerInput { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; padding: 10px 12px; color: var(--luma-colors-solar-base); font: inherit; }
 .composerInput::placeholder { color: var(--luma-text-muted); }
 
 .send { composes: buttonPrimary from "../../components/controls.module.css"; }
@@ -134,16 +133,23 @@
   flex: none;
   width: 44px; height: 44px;
   display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--luma-colors-iron-base, #505355);
-  border-radius: var(--luma-radius-control);
+  border: 1px solid var(--luma-colors-iron-base);
+  border-radius: 50%;
   background: transparent;
   color: var(--luma-text-muted);
   font-size: 11px;
   cursor: pointer;
+  transition: color var(--transition-duration) ease-out,
+    border-color var(--transition-duration) ease-out,
+    background-color var(--transition-duration) ease-out;
+}
+.micButton:hover:not(.micButtonOn) {
+  color: var(--luma-colors-white);
+  border-color: var(--luma-colors-crater-grey-base);
 }
 .micButton.micButtonOn {
-  color: var(--luma-colors-eclipse-base, #0f0f0f);
-  background: var(--luma-colors-beam-base, #00ffe0);
+  color: var(--luma-colors-eclipse-base);
+  background: var(--luma-colors-beam-base);
   border-color: transparent;
   animation: micPulse 1.4s ease-in-out infinite;
 }
@@ -153,7 +159,7 @@
 }
 
 .voice { composes: buttonQuietSmall from "../../components/controls.module.css"; }
-.voice.voiceOn { color: var(--luma-colors-beam-base, #00ffe0); border-color: rgba(0, 255, 224, 0.3); }
+.voice.voiceOn { color: var(--luma-colors-beam-base); border-color: rgba(0, 255, 224, 0.3); }
 
 @media (max-width: 480px) {
   .turn { grid-template-columns: 38px minmax(0, 1fr); gap: 8px; }

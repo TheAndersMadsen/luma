@@ -18,7 +18,7 @@ test("each wearer's features are their own account's, read and written on the we
   // wearer's own Bearer. Nothing here reaches the operator's admin surface.
   assert.match(domain, /\/feature-flags\/features/);
   assert.match(domain, /webapiHeaders|webapiGet/);
-  assert.doesNotMatch(domain, /adminAuthHeaders|\/demo-api\/flags/);
+  assert.doesNotMatch(domain, /adminAuthHeaders|\/admin\/flags|\/demo-api\/flags/);
   assert.doesNotMatch(route, /operatorGateOutcome/);
 });
 

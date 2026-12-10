@@ -144,9 +144,9 @@
 
 .input {
   composes: field from "../../components/controls.module.css";
-  min-height: 56px;
-  border-radius: 16px;
-  padding-inline: 18px;
+  min-height: 52px;
+  border-radius: var(--luma-radius-control);
+  padding-inline: 16px;
   font-size: 16px;
   font-weight: 400;
   background: rgba(255, 255, 255, 0.055);
@@ -159,16 +159,10 @@
 .submit {
   composes: buttonPrimary from "../../components/controls.module.css";
   width: 100%;
-  min-height: 56px;
+  min-height: 52px;
   margin-top: 6px;
-  border-radius: 16px;
   color: var(--luma-colors-black);
   font-size: 16px;
-  background: var(--luma-colors-beam-base);
-}
-
-.submit:hover:not(:disabled) {
-  background: var(--luma-colors-button-background-dark-primary-hover);
 }
 
 .foot {

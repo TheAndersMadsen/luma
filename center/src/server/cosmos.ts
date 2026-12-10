@@ -81,7 +81,7 @@ export const COSMOS_WEBAPI = (process.env.COSMOS_WEBAPI_BASE_URL ?? "").replace(
 export const COSMOS_WEBAPI_ENABLED = COSMOS_WEBAPI.length > 0;
 
 /**
- * Operator token for Cosmos's admin surface (`/demo-api/admin/*`).
+ * Operator token for Cosmos's admin surface (`/admin/*`).
  *
  * Cosmos fails those endpoints closed when no token is set, so the console is
  * only reachable when the operator has configured one here AND on the backend,
@@ -139,7 +139,7 @@ export function edgeProofHeaders(): Record<string, string> {
  * The deadline every call to Cosmos is meant to contain.
  *
  * `webapiGet`/`webapiPost`/`webapiDelete` each spelled this
- * out inline, and the route handlers that talk to `/demo-api` directly, device
+ * out inline, and the route handlers that talk to `/assistant` or `/admin` directly, device
  * status, device pairing, the Features pane, the Ai Mic status probe, spelled
  * it out nowhere at all, so they were bounded only by undici's 300s default.
  * With a Cosmos that goes SLOW rather than down, those routes' carefully written

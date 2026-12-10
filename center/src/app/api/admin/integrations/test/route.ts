@@ -9,7 +9,7 @@ import { SpotifyBridgeError } from "@/server/spotifyBridge";
 import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
 import { requireOperatorRequest } from "@/server/operator";
 
-const path = "/demo-api/admin/integrations/test";
+const path = "/admin/integrations/test";
 
 export async function POST(request: Request) {
   const session = await requireOperatorRequest();

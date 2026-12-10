@@ -39,7 +39,7 @@ import { DELETE as SIGN_OUT, POST as SIGN_IN } from "./[id]/oauth/route";
 import { GET as CALLBACK } from "./oauth/callback/route";
 
 const CENTER = "https://center.test";
-const COSMOS = "https://cosmos.test/demo-api/admin/mcp";
+const COSMOS = "https://cosmos.test/admin/mcp";
 
 type Options = { origin?: string | null; body?: string };
 

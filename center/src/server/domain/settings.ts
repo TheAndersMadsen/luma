@@ -196,7 +196,7 @@ export async function getSealedWifiSummary(): Promise<
  */
 export async function queueFeatureSync(accountSub: string): Promise<"push_queued" | "next_sync"> {
   if (!COSMOS_WEBAPI) return "next_sync";
-  const response = await fetch(`${COSMOS_WEBAPI}/demo-api/admin/push`, {
+  const response = await fetch(`${COSMOS_WEBAPI}/admin/push`, {
     method: "POST",
     headers: { ...adminAuthHeaders(), "content-type": "application/json" },
     body: JSON.stringify({

@@ -38,7 +38,7 @@
 .noteTile {
   background: var(--luma-colors-yellow-100);
   color: var(--luma-colors-black);
-  border-radius: 16px;
+  border-radius: var(--luma-radius-surface);
   padding: 20px;
   min-height: 150px;
   display: flex;
@@ -90,7 +90,7 @@
   margin: 0 auto;
   background: var(--luma-colors-yellow-100);
   color: var(--luma-colors-black);
-  border-radius: 16px;
+  border-radius: var(--luma-radius-surface);
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -179,7 +179,7 @@
   gap: 28px;
   min-height: 210px;
   padding: 24px;
-  border-radius: 16px;
+  border-radius: var(--luma-radius-surface);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
   transition: background-color var(--transition-duration) ease-out;
@@ -270,7 +270,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--luma-radius-control);
   background: var(--luma-colors-penumbra-base);
   color: var(--luma-colors-white);
 }
@@ -286,7 +286,7 @@
   display: block;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--luma-radius-control);
   object-fit: cover;
   background: var(--luma-colors-lunar-grey-dark-200);
 }
@@ -443,9 +443,10 @@
 
 .detailTitle {
   margin: 0;
-  font-size: 36px;
+  font-size: clamp(28px, 3vw, 34px);
   font-weight: 700;
-  line-height: 1;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
   text-align: center;
 }
 
@@ -476,7 +477,7 @@
     grid-template-columns: 44px 1fr 44px;
   }
   .detailTitle {
-    font-size: 28px;
+    font-size: 26px;
   }
   .detailContent {
     padding-top: 8px;
@@ -492,7 +493,7 @@
 .albumArt {
   width: 40px;
   height: 40px;
-  border-radius: 6px;
+  border-radius: var(--luma-radius-control);
   object-fit: cover;
   background: var(--luma-colors-lunar-grey-dark-200);
 }

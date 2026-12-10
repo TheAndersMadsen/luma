@@ -77,7 +77,7 @@ describe("POST /api/assistant/stream", () => {
     // The only call is the turn itself: no Ingest, no second write of any kind.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("http://cosmos.test/demo-api/trace/stream");
+    expect(url).toBe("http://cosmos.test/assistant/stream");
     expect(init.method).toBe("POST");
     expect(init.body).toBe(QUESTION);
     expect(init.headers).toEqual({

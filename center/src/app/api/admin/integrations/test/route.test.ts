@@ -108,7 +108,7 @@ describe("POST /api/admin/integrations/test", () => {
     expect(await response.json()).toEqual({ error: OS3_EXPIRED });
 
     const [url, init] = seams.fetch.mock.calls[0]!;
-    expect(url).toBe("https://cosmos.test/demo-api/admin/integrations/test");
+    expect(url).toBe("https://cosmos.test/admin/integrations/test");
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({
       authorization: "Bearer test-admin",

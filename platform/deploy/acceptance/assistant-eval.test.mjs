@@ -926,7 +926,7 @@ test("ranked playback evaluates as the configured wearer without exposing that i
   }
 
   const invocation = assistantCurlCommand(
-    ["--data-binary", "@-", "http://127.0.0.1:8080/demo-api/trace"],
+    ["--data-binary", "@-", "http://127.0.0.1:8080/assistant/trace"],
     ranked[0],
   );
   assert.equal(invocation[0], "sh");
@@ -950,7 +950,7 @@ test("the configured wearer's edge proof reaches curl without entering argv", (t
     "",
   ].join("\n"), { mode: 0o755 });
   const spec = ASSISTANT_CASES.find(({ authenticatedWearer }) => authenticatedWearer);
-  const invocation = assistantCurlCommand(["http://127.0.0.1:8080/demo-api/trace"], spec);
+  const invocation = assistantCurlCommand(["http://127.0.0.1:8080/assistant/trace"], spec);
   const run = (environment) => spawnSync(invocation[0], invocation.slice(1), {
     env: { PATH: `${bin}:${process.env.PATH}`, ...environment },
     encoding: "utf8",
@@ -963,7 +963,7 @@ test("the configured wearer's edge proof reaches curl without entering argv", (t
     "arg:x-forwarded-client-cert: V:01:D:assistant-eval:U:wearer-1",
     "arg:--header",
     "file:x-cosmos-edge-token: edge-proof-value",
-    "arg:http://127.0.0.1:8080/demo-api/trace",
+    "arg:http://127.0.0.1:8080/assistant/trace",
   ]);
   assert.doesNotMatch(invocation.join(" "), /edge-proof-value/u);
 

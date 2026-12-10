@@ -3,7 +3,7 @@ import { sourceHeaders } from "@/server/headers";
 
 /**
  * GET /api/assistant/status, the assistant's readiness, proxied from the ai-bus
- * demo surface (`/demo-api/status`). Reports whether a language model and speech
+ * assistant surface (`/assistant/status`). Reports whether a language model and speech
  * are configured for this deployment, plus the live gRPC mesh behind it.
  *
  * Three different situations, three different states on the wire, so the Ai Mic
@@ -31,7 +31,7 @@ export async function GET() {
     );
   }
   try {
-    const res = await fetch(`${COSMOS_WEBAPI}/demo-api/status`, {
+    const res = await fetch(`${COSMOS_WEBAPI}/assistant/status`, {
       cache: "no-store",
       signal: cosmosDeadlineSignal(),
     });

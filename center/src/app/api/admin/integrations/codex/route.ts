@@ -7,7 +7,7 @@ import {
 import { isSameOriginRequest } from "@/server/auth";
 import { requireOperatorRequest } from "@/server/operator";
 
-const path = "/demo-api/admin/integrations/codex";
+const path = "/admin/integrations/codex";
 
 async function mutate(request: Request, method: "POST" | "DELETE") {
   const session = await requireOperatorRequest();

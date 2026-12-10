@@ -46,7 +46,7 @@ export async function mcpProxy(
   body?: unknown,
 ): Promise<Response> {
   try {
-    const response = await fetch(`${COSMOS_WEBAPI}/demo-api/admin/mcp${path}`, {
+    const response = await fetch(`${COSMOS_WEBAPI}/admin/mcp${path}`, {
       method,
       cache: "no-store",
       signal: cosmosDeadlineSignal(20_000),

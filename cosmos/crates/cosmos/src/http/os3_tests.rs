@@ -282,7 +282,7 @@ async fn authenticated_http_os3_retains_task_across_router_reconstruction_and_ss
     let first = tokio::spawn(post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         TASK,
     ));
     wait_for_checkpoint(&store, &keys).await;
@@ -292,7 +292,7 @@ async fn authenticated_http_os3_retains_task_across_router_reconstruction_and_ss
     let (status, body) = post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace/stream",
+        "/assistant/stream",
         "What did OS3 find?",
     )
     .await;
@@ -329,7 +329,7 @@ async fn authenticated_http_os3_cancel_preempts_only_same_account_task() {
     let first = tokio::spawn(post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         TASK,
     ));
     wait_for_checkpoint(&store, &keys).await;
@@ -340,7 +340,7 @@ async fn authenticated_http_os3_cancel_preempts_only_same_account_task() {
             tokio::spawn(post_as(
                 app(store.clone(), keys.clone()),
                 account,
-                "/demo-api/trace",
+                "/assistant/trace",
                 "cancel OS3",
             ))
         })
@@ -365,7 +365,7 @@ async fn authenticated_http_os3_cancel_preempts_only_same_account_task() {
     let (status, body) = post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         "cancel OS3",
     )
     .await;
@@ -424,7 +424,7 @@ async fn authenticated_http_os3_owner_input_is_not_automatically_answered() {
     let (status, body) = post_as(
         app(store.clone(), keys),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         TASK,
     )
     .await;
@@ -455,16 +455,12 @@ async fn authenticated_http_os3_changed_cookie_and_invalid_identity_do_not_reach
     let first = tokio::spawn(post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         TASK,
     ));
     wait_for_checkpoint(&store, &keys).await;
     let _ = first.await.unwrap();
-    for path in [
-        "/demo-api/chat",
-        "/demo-api/trace",
-        "/demo-api/trace/stream",
-    ] {
+    for path in ["/assistant/chat", "/assistant/trace", "/assistant/stream"] {
         let response = app(store.clone(), keys.clone())
             .oneshot(
                 Request::builder()
@@ -489,7 +485,7 @@ async fn authenticated_http_os3_changed_cookie_and_invalid_identity_do_not_reach
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/demo-api/trace")
+                .uri("/assistant/trace")
                 .header("content-type", "application/json")
                 .header(
                     crate::config::EDGE_PRINCIPAL_HEADER,
@@ -516,7 +512,7 @@ async fn authenticated_http_os3_changed_cookie_and_invalid_identity_do_not_reach
     let (_, body) = post_as(
         app(store.clone(), keys),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         "cancel OS3",
     )
     .await;
@@ -542,7 +538,7 @@ async fn authenticated_http_os3_unrelated_canceled_worker_cannot_confirm_stop() 
     let first = tokio::spawn(post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         TASK,
     ));
     wait_for_checkpoint(&store, &keys).await;
@@ -550,7 +546,7 @@ async fn authenticated_http_os3_unrelated_canceled_worker_cannot_confirm_stop() 
     let (_, body) = post_as(
         app(store.clone(), keys),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         "cancel OS3",
     )
     .await;
@@ -585,7 +581,7 @@ async fn authenticated_http_os3_permission_resume_uses_read_only_natural_updates
     let (status, paused) = post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         TASK,
     )
     .await;
@@ -596,7 +592,7 @@ async fn authenticated_http_os3_permission_resume_uses_read_only_natural_updates
     let (_, other_account) = post_as(
         app(store.clone(), keys.clone()),
         Some("bob"),
-        "/demo-api/trace",
+        "/assistant/trace",
         "Give me an update",
     )
     .await;
@@ -613,7 +609,7 @@ async fn authenticated_http_os3_permission_resume_uses_read_only_natural_updates
     let (status, owner_input) = post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         "Yes",
     )
     .await;
@@ -630,7 +626,7 @@ async fn authenticated_http_os3_permission_resume_uses_read_only_natural_updates
     let (status, progress) = post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace/stream",
+        "/assistant/stream",
         "Give me an update",
     )
     .await;
@@ -648,7 +644,7 @@ async fn authenticated_http_os3_permission_resume_uses_read_only_natural_updates
     let (status, complete) = post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         "Is it done?",
     )
     .await;
@@ -717,7 +713,7 @@ async fn authenticated_http_os3_shortcuts_respect_a_newer_local_conversation() {
     let (_, paused) = post_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         TASK,
     )
     .await;
@@ -761,7 +757,7 @@ async fn authenticated_http_os3_shortcuts_respect_a_newer_local_conversation() {
         let (status, body) = post_payload_as(
             app(store.clone(), keys.clone()),
             Some("alice"),
-            "/demo-api/trace",
+            "/assistant/trace",
             json!({"text":text,"simulate_unlocked_pin":true,"replay":replay}),
         )
         .await;
@@ -806,7 +802,7 @@ async fn authenticated_http_os3_owner_acknowledgement_preserves_stock_replayed_c
     let (_, first) = post_payload_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         json!({"text":TASK,"simulate_unlocked_pin":true,"replay":""}),
     )
     .await;
@@ -815,7 +811,7 @@ async fn authenticated_http_os3_owner_acknowledgement_preserves_stock_replayed_c
     let (_, yes) = post_payload_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         json!({"text":"Yes","simulate_unlocked_pin":true,"replay":first["replay"]}),
     )
     .await;
@@ -838,7 +834,7 @@ async fn authenticated_http_os3_owner_acknowledgement_preserves_stock_replayed_c
     let (_, progress) = post_payload_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         json!({"text":"Give me an update","simulate_unlocked_pin":true,"replay":yes["replay"]}),
     )
     .await;
@@ -858,7 +854,7 @@ async fn authenticated_http_os3_owner_acknowledgement_preserves_stock_replayed_c
     let (_, complete) = post_payload_as(
         app(store.clone(), keys.clone()),
         Some("alice"),
-        "/demo-api/trace",
+        "/assistant/trace",
         json!({"text":"Is it done?","simulate_unlocked_pin":true,"replay":progress["replay"]}),
     )
     .await;

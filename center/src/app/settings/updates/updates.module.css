@@ -34,7 +34,7 @@
 .notesBody {
   margin: 10px 0 0;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: var(--luma-radius-control);
   background: var(--luma-colors-penumbra-200);
   color: var(--luma-colors-crater-base);
   font-family: inherit;

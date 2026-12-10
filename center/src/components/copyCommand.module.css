@@ -11,7 +11,7 @@
   font-size: 14px;
   line-height: 1.4;
   padding: 6px 10px;
-  border-radius: var(--luma-radius-control, 8px);
+  border-radius: var(--luma-radius-control);
   background: var(--luma-colors-penumbra-200);
   color: var(--luma-colors-white);
   overflow-wrap: anywhere;

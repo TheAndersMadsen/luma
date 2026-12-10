@@ -34,7 +34,7 @@ describe("Settings → Features on Cosmos", () => {
   it("never sends a name that is not a stock flag name", async () => {
     const fetchMock = vi.fn(async () => Response.json({}));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await writeFeature("../demo-api/flags", "PUT", true)).toEqual({ kind: "unknown" });
+    expect(await writeFeature("../admin/flags", "PUT", true)).toEqual({ kind: "unknown" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -14,8 +14,10 @@
 
 .title {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
   color: var(--luma-colors-white);
 }
 
@@ -36,7 +38,6 @@
   composes: surface from "../../../components/controls.module.css";
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
   overflow: hidden;
 }
 

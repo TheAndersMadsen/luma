@@ -97,7 +97,7 @@ test("pairing accepts only this wearer's rostered Pin and verifies the live tunn
         ? { configured: false }
         : { configured: true, connected: true }));
     }
-    if (target.endsWith("/demo-api/admin/devices")) {
+    if (target.endsWith("/admin/devices")) {
       return json({ pairings: [{ device_id: deviceId, account_sub: session.sub }] });
     }
     if (target.endsWith("/__control/pair")) {
@@ -128,7 +128,7 @@ test("pairing cannot target another wearer's device", async (t) => {
   const fetchMock = async (url, init = {}) => {
     const target = String(url);
     if (target.endsWith("/__control/status")) return json(status({ configured: false }));
-    if (target.endsWith("/demo-api/admin/devices")) {
+    if (target.endsWith("/admin/devices")) {
       return json({ pairings: [{ device_id: deviceId, account_sub: "another-wearer" }] });
     }
     if (init.method === "PUT") pairWrites += 1;
@@ -199,7 +199,7 @@ test("repeating an already connected assignment verifies without rewriting it", 
   const fetchMock = async (url, init = {}) => {
     const target = String(url);
     if (target.endsWith("/__control/status")) return json(status());
-    if (target.endsWith("/demo-api/admin/devices")) {
+    if (target.endsWith("/admin/devices")) {
       return json({ pairings: [{ device_id: deviceId, account_sub: session.sub }] });
     }
     if (target.endsWith("/__control/pair")) {
@@ -313,7 +313,7 @@ function staleAssignment(pairings, events) {
             generation: 2,
           });
     }
-    if (target.endsWith("/demo-api/admin/devices")) return json({ pairings });
+    if (target.endsWith("/admin/devices")) return json({ pairings });
     if (target.endsWith("/__control/pair")) {
       events.push("pair");
       assert.equal(init.method, "PUT");
