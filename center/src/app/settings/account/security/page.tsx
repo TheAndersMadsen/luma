@@ -1,7 +1,7 @@
 import { PasscodeView } from "./PasscodeView";
 import { PasswordSection } from "./PasswordSection";
 
-export const metadata = { title: "Humane Center" };
+export const metadata = { title: "Passcode & password" };
 
 export default function SecurityPage() {
   return (

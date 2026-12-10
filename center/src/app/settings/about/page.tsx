@@ -5,7 +5,7 @@ import { centerRuntimeIdentity } from "@/lib/runtimeIdentity";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Humane Center" };
+export const metadata = { title: "About Center" };
 
 /**
  * The nav and the settings information architecture both offer "About this

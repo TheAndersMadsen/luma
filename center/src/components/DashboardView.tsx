@@ -147,11 +147,20 @@ export function DashboardView({
   );
   const showFilterBar = visibleFilters.length > 2 || isFiltered;
 
+  const hasPhotos = photos.length > 0;
   const photoSlots = filter === "captures" ? photos : filter === "all" ? photos.slice(0, 1) : [];
   const aiSessionsData =
-    filter === "aiMic" ? aiSessions : filter === "all" ? aiSessions.slice(0, 1) : [];
+    filter === "aiMic"
+      ? aiSessions
+      : filter === "all"
+        ? aiSessions.slice(0, hasPhotos ? 1 : 2)
+        : [];
   const musicSlots =
-    filter === "music" ? playTrackEvents : filter === "all" ? playTrackEvents.slice(0, 2) : [];
+    filter === "music"
+      ? playTrackEvents
+      : filter === "all"
+        ? playTrackEvents.slice(0, hasPhotos ? 2 : 4)
+        : [];
   const presentedMusicSlots = musicSlots.map(musicPresentation);
   const noteSlots = filter === "notes" ? notes : filter === "all" ? notes.slice(0, 3) : [];
   const callSlots =
