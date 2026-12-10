@@ -23,8 +23,8 @@
 
 .pageTitle {
   margin: 0;
-  font-size: clamp(26px, 2.4vw, 32px);
-  font-weight: 500;
+  font-size: clamp(28px, 2.6vw, 34px);
+  font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.12;
   color: var(--luma-colors-white);
@@ -204,9 +204,7 @@
 
 /* Timeline view */
 .timelineGroups {
-  max-width: 860px;
   width: 100%;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -265,11 +263,12 @@
 }
 
 .timelineLink {
-  min-height: 92px;
+  min-height: 88px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
   padding: 16px 20px;
   transition: background-color var(--transition-duration) ease-out;
 }
@@ -283,12 +282,20 @@
   outline-offset: -2px;
 }
 
+.timelineRowMain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
 .timelineBody {
   min-width: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .timelineMeta {

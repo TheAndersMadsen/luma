@@ -22,6 +22,26 @@ export function formatTimestamp(iso: string): string {
 }
 
 /**
+ * Honest relative or short-date age for a device status epoch (in seconds):
+ * "just now", "14m ago", "3h ago", "Oct 6", or "Oct 6, 2025".
+ */
+export function formatLastSeen(epochSec: number, nowEpochSec = Date.now() / 1000): string {
+  if (!Number.isFinite(epochSec) || epochSec <= 0) return "unknown";
+  const ageSec = Math.max(0, nowEpochSec - epochSec);
+  if (ageSec < 60) return "just now";
+  if (ageSec < 3600) return `${Math.floor(ageSec / 60)}m ago`;
+  if (ageSec < 24 * 3600) return `${Math.floor(ageSec / 3600)}h ago`;
+  const reported = new Date(epochSec * 1000);
+  const now = new Date(nowEpochSec * 1000);
+  return reported.toLocaleDateString(
+    "en-US",
+    reported.getFullYear() === now.getFullYear()
+      ? { month: "short", day: "numeric" }
+      : { month: "short", day: "numeric", year: "numeric" },
+  );
+}
+
+/**
  * The original only reformatted the number when displayName === phoneNumber,
  * i.e. when there was no contact name to show.
  */

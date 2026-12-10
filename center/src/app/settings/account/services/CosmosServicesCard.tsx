@@ -999,7 +999,7 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
         <span className={styles.cosmosMark} aria-hidden="true">✦</span>
         <span className={styles.serviceCopy}>
           <strong>Your Pin’s assistant</strong>
-          <span>The assistant and voice are needed to answer you. Everything else is optional.</span>
+          <span>Assistant and voice power answers; everything else is optional. Your accounts stay on your server.</span>
         </span>
         <StatusChip tone={overall.tone} label={overall.label} />
       </div>
@@ -1022,11 +1022,6 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
           );
         })}
       </div> : null}
-
-      <div className={styles.providerNote}>
-        <strong>Your services, securely connected</strong>
-        <span>Your accounts stay on your server.</span>
-      </div>
 
       {!operator ? (
         <div className={styles.providerNote}>

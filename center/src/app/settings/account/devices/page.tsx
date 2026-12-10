@@ -153,7 +153,7 @@ export default function Page() {
     <>
       <section className={settings.section} data-testid="deviceIdentity">
         <div className={settings.sectionHeader}>
-          <span className={settings.sectionTitle}>My Ai Pin</span>
+          <span className={settings.sectionTitle}>Status</span>
         </div>
         {statusQuery.isLoading ? (
           <div className={settings.stateRow}>
@@ -188,16 +188,10 @@ export default function Page() {
             </span>
           </div>
         )}
-        {device && deviceIsLive ? (
-          <div className={settings.stateRow}>
-            <StatusMessage tone="info">
-              Live Pin status · updated {new Date(device.reported_at_epoch * 1000).toLocaleTimeString()}
-            </StatusMessage>
-          </div>
-        ) : device ? (
+        {device && deviceIsLive ? null : device ? (
           <div className={settings.stateRow}>
             <StatusMessage tone="warning" onRetry={() => void statusQuery.refetch()}>
-              Pin offline · last report {new Date(device.reported_at_epoch * 1000).toLocaleString()}
+              Your Pin isn&rsquo;t reporting live status right now. Wake it to refresh.
             </StatusMessage>
           </div>
         ) : null}

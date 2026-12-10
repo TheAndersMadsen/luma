@@ -58,6 +58,7 @@ const MAX_DEVICE_FETCH_REQUEST_BYTES = 512 * 1024;
 const MAX_DEVICE_FETCH_BODY_BYTES = 5 * 1024 * 1024;
 const MAX_DEVICE_FETCH_RESPONSE_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 10_000;
+const STATUS_PROBE_TIMEOUT_MS = 2_500;
 const MIN_TIMEOUT_MS = 500;
 const MAX_TIMEOUT_MS = 10_000;
 const DEFAULT_DEVICE_NAME = "Ai Pin";
@@ -813,6 +814,10 @@ async function callAdapter(
       music_gateway_token: await musicGatewayTokenForDevice(deviceId, signal),
     };
   }
+  const adapterSignal =
+    action === "status"
+      ? AbortSignal.any([signal, AbortSignal.timeout(STATUS_PROBE_TIMEOUT_MS)])
+      : signal;
   const response = await fetchImpl(`${baseUrl}${target.path}`, {
     method: target.method,
     headers: {
@@ -822,7 +827,7 @@ async function callAdapter(
     body: adapterSettings ? JSON.stringify(adapterSettings) : undefined,
     cache: "no-store",
     redirect: "error",
-    signal,
+    signal: adapterSignal,
   }).catch(() => null);
 
   if (!response) {

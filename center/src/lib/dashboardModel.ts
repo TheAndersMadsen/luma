@@ -144,14 +144,28 @@ export function buildMemoriesTimeline(
   if (filter === "all" || filter === "notes") {
     for (const note of content.notes) {
       const sealed = Boolean(note.data.note.sealed);
+      const explicitTitle = note.data.note.title?.trim() ?? "";
+      const bodyText = note.data.note.text?.trim() ?? "";
+      let title = "Note";
+      let detail: string | undefined;
+      if (sealed) {
+        title = "Encrypted note";
+      } else if (explicitTitle) {
+        title = explicitTitle;
+        detail = bodyText || undefined;
+      } else if (bodyText) {
+        const lines = bodyText.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+        title = lines[0] ?? bodyText;
+        detail = lines.length > 1 ? lines.slice(1).join(" ") : undefined;
+      }
       items.push({
         kind: "note",
         filterKey: "notes",
         id: `note-${note.uuid}`,
         createdAt: note.userLastModified ?? note.userCreatedAt,
         href: `/notes/${note.uuid}`,
-        title: sealed ? "Encrypted note" : note.data.note.title || "Note",
-        detail: sealed ? undefined : note.data.note.text || undefined,
+        title,
+        detail,
         sealed,
       });
     }

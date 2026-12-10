@@ -308,6 +308,15 @@
 
 .content {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.contentTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 24px;
   min-width: 0;
 }
@@ -386,9 +395,10 @@
 }
 
 @media (max-width: 900px) {
-  .content {
+  .contentTop {
     flex-direction: column;
-    gap: 8px;
+    align-items: stretch;
+    gap: 6px;
   }
   .contentDate {
     width: auto;

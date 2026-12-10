@@ -141,15 +141,17 @@ export function MemoriesTimeline({
               return (
                 <li className={styles.timelineItem} key={item.id}>
                   <Link href={item.href} className={styles.timelineLink}>
-                    <div className={styles.timelineBody}>
-                      <span className={styles.timelineMeta}>
-                        <TimelineKindBadge item={item} />
-                        <time dateTime={item.createdAt}>{formatTimestamp(item.createdAt)}</time>
-                      </span>
-                      <strong className={styles.timelineTitle}>{item.title}</strong>
-                      {detail ? <span className={styles.timelineDetail}>{detail}</span> : null}
+                    <span className={styles.timelineMeta}>
+                      <TimelineKindBadge item={item} />
+                      <time dateTime={item.createdAt}>{formatTimestamp(item.createdAt)}</time>
+                    </span>
+                    <div className={styles.timelineRowMain}>
+                      <div className={styles.timelineBody}>
+                        <strong className={styles.timelineTitle}>{item.title}</strong>
+                        {detail ? <span className={styles.timelineDetail}>{detail}</span> : null}
+                      </div>
+                      {media}
                     </div>
-                    {media}
                   </Link>
                 </li>
               );

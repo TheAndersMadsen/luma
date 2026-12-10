@@ -217,70 +217,71 @@ export function DataRow({
       <div className={styles.iconWrap}>{icon}</div>
 
       <div className={styles.content}>
-        <div className={styles.contentColumn}>
-          <span className={styles.rowRequest}>{primary}</span>
-          {secondary ? <span className={styles.rowResponse}>{secondary}</span> : null}
-
-          {/*
-            Actions sit under the text: votes left, Forget pushed right. Keep
-            the recovered testids/structure.
-          */}
-          <div className={styles.buttons}>
-            {votable ? (
-              <div className={styles.voteGroup}>
-                <button
-                  className={styles.myDataRowButton}
-                  data-testid="upvote-button"
-                  aria-label="Upvote"
-                  aria-pressed={shownVote === "up"}
-                  type="button"
-                  title={shownVote === "up" ? "Remove your upvote" : "Upvote this answer"}
-                  onClick={() => castVote("up")}
-                  disabled={voting || busy}
-                >
-                  <Upvote size={15} />
-                </button>
-                <button
-                  className={styles.myDataRowButton}
-                  data-testid="downvote-button"
-                  aria-label="Downvote"
-                  aria-pressed={shownVote === "down"}
-                  type="button"
-                  title={shownVote === "down" ? "Remove your downvote" : "Downvote this answer"}
-                  onClick={() => castVote("down")}
-                  disabled={voting || busy}
-                >
-                  <Downvote size={15} />
-                </button>
-              </div>
-            ) : null}
-            <button
-              className={`${styles.myDataRowButton} ${styles.forgetButton}`}
-              aria-label="Forget this entry"
-              type="button"
-              title="Forget this entry"
-              onClick={forget}
-              disabled={busy}
-            >
-              <ForgetData size={17} />
-            </button>
+        <div className={styles.contentTop}>
+          <div className={styles.contentColumn}>
+            <span className={styles.rowRequest}>{primary}</span>
+            {secondary ? <span className={styles.rowResponse}>{secondary}</span> : null}
           </div>
-
-          {/* Sits under the control that produced it, in the failure colour,
-              never in the caption grey the row's own text uses. */}
-          {notice ? (
-            <StatusMessage tone="warning" inline>
-              {notice.text}
-              {notice.reauthenticate ? (
-                <SessionExpiredClause onReconnected={() => setNotice(null)} />
-              ) : (
-                " Try again."
-              )}
-            </StatusMessage>
-          ) : null}
+          <span className={styles.contentDate}>{timestamp}</span>
         </div>
 
-        <span className={styles.contentDate}>{timestamp}</span>
+        {/*
+          Actions sit under the text across the full row width: votes left,
+          Forget aligned cleanly under the timestamp on the right.
+        */}
+        <div className={styles.buttons}>
+          {votable ? (
+            <div className={styles.voteGroup}>
+              <button
+                className={styles.myDataRowButton}
+                data-testid="upvote-button"
+                aria-label="Upvote"
+                aria-pressed={shownVote === "up"}
+                type="button"
+                title={shownVote === "up" ? "Remove your upvote" : "Upvote this answer"}
+                onClick={() => castVote("up")}
+                disabled={voting || busy}
+              >
+                <Upvote size={15} />
+              </button>
+              <button
+                className={styles.myDataRowButton}
+                data-testid="downvote-button"
+                aria-label="Downvote"
+                aria-pressed={shownVote === "down"}
+                type="button"
+                title={shownVote === "down" ? "Remove your downvote" : "Downvote this answer"}
+                onClick={() => castVote("down")}
+                disabled={voting || busy}
+              >
+                <Downvote size={15} />
+              </button>
+            </div>
+          ) : null}
+          <button
+            className={`${styles.myDataRowButton} ${styles.forgetButton}`}
+            aria-label="Forget this entry"
+            type="button"
+            title="Forget this entry"
+            onClick={forget}
+            disabled={busy}
+          >
+            <ForgetData size={17} />
+          </button>
+        </div>
+
+        {/* Sits under the control that produced it, in the failure colour,
+            never in the caption grey the row's own text uses. */}
+        {notice ? (
+          <StatusMessage tone="warning" inline>
+            {notice.text}
+            {notice.reauthenticate ? (
+              <SessionExpiredClause onReconnected={() => setNotice(null)} />
+            ) : (
+              " Try again."
+            )}
+          </StatusMessage>
+        ) : null}
       </div>
     </div>
   );

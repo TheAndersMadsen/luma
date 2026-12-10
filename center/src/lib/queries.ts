@@ -2,13 +2,18 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import * as z from "zod/mini";
-import { capturePageSchema } from "./contracts/captures";
+import { capturePageSchema, type CaptureRecord } from "./contracts/captures";
 import { dashboardBodySchema, type DashboardBody } from "./contracts/dashboard";
-import { domainRecordSchemas, myDataOverviewEntrySchema, type DomainRecord } from "./contracts/events";
+import {
+  domainRecordSchemas,
+  myDataOverviewEntrySchema,
+  type DomainRecord,
+  type MyDataOverviewEntry,
+} from "./contracts/events";
 import { healthInfoSchema, type HealthInfo } from "./contracts/health";
 import { pairedPinsSchema, passcodeViewSchema } from "./contracts/account";
 import { parseDeviceStatusResponse } from "./contracts/deviceStatus";
-import { cosmosNoteSchema } from "./contracts/notes";
+import { cosmosNoteSchema, type NoteRecord } from "./contracts/notes";
 import { springPageSchema } from "./contracts/pagination";
 import { parseResponse } from "./contracts/parse";
 import { mapCosmosNote } from "./noteMapping";
@@ -98,16 +103,24 @@ export interface NotesQuery {
   size?: number;
   /** Matched by Cosmos against every note's title and text. */
   query?: string;
+  initialData?: NotesQueryData;
 }
 
-export function useNotes({ page: pageNumber = 0, size, query = "" }: NotesQuery = {}) {
+export type NotesQueryData = {
+  data: NoteRecord[];
+  total: number;
+  pageNumber: number;
+  totalPages: number;
+} & SourceInfo;
+
+export function useNotes({ page: pageNumber = 0, size, query = "", initialData }: NotesQuery = {}) {
   const needle = query.trim();
   return useQuery({
     queryKey: ["notes", pageNumber, size ?? null, needle],
     // The BFF mirrors the stock page envelope verbatim. The dashboard's
     // NoteRecord view is derived client-side from the raw rows while keeping
     // the provenance envelope intact.
-    queryFn: async () => {
+    queryFn: async (): Promise<NotesQueryData> => {
       const params = new URLSearchParams();
       if (pageNumber > 0) params.set("page", String(pageNumber));
       if (size !== undefined) params.set("size", String(size));
@@ -129,6 +142,7 @@ export function useNotes({ page: pageNumber = 0, size, query = "" }: NotesQuery 
         totalPages: page.data.totalPages,
       };
     },
+    initialData,
     // Keep the page on screen while the next one, or the next search, loads.
     placeholderData: (previous) => previous,
     // A note spoken on the Pin arrives asynchronously, just like an Ai Mic
@@ -185,14 +199,22 @@ export function useNote(uuid: string) {
  * `state === "live" && !data.length` is true exactly when the captures backend
  * said the wearer has none.
  */
-export function useCaptures(options: { favorites?: boolean } = {}) {
+export type CapturesPageData = {
+  data: CaptureRecord[];
+  total?: number;
+  page: number;
+  last: boolean;
+} & SourceInfo;
+
+export function useCaptures(options: { favorites?: boolean; initialPage?: CapturesPageData } = {}) {
   const favorites = options.favorites === true;
+  const initialPage = !favorites ? options.initialPage : undefined;
   return useInfiniteQuery({
     // Under the `["captures"]` prefix, so every invalidation of the grid
     // reaches each filter's pages.
     queryKey: ["captures", { favorites }],
     initialPageParam: 0,
-    queryFn: async ({ pageParam }) => {
+    queryFn: async ({ pageParam }): Promise<CapturesPageData> => {
       const res = await fetchJson(`/api/capture/captures?page=${pageParam}${favorites ? "&favorites=1" : ""}`, capturePageSchema);
       // Same reason as useNotes: `total` is what the wearer HAS, `data.length`
       // is what one capped page holds, and only the first of those two is a fact
@@ -206,6 +228,9 @@ export function useCaptures(options: { favorites?: boolean } = {}) {
         last: res.data.last !== false,
       };
     },
+    initialData: initialPage
+      ? { pages: [initialPage], pageParams: [initialPage.page] }
+      : undefined,
     getNextPageParam: (lastPage) => (lastPage.last ? undefined : lastPage.page + 1),
     // The favourites filter is another key under the same prefix. Keep the
     // previous filter's page on screen while the new one loads, so toggling
@@ -226,18 +251,21 @@ function localMidnightIso(now: Date = new Date()): string {
   return midnight.toISOString();
 }
 
+export type MyDataOverviewQueryData = { data: MyDataOverviewEntry[] } & SourceInfo;
+
 /**
  * The four My Data counters, counted by Cosmos without opening a single event.
  * Foreground only; `refetchOnWindowFocus` makes the tiles current the moment
  * the tab is looked at again.
  */
-export function useMyDataOverview() {
+export function useMyDataOverview(initialData?: MyDataOverviewQueryData) {
   return useQuery({
     queryKey: ["mydata-overview"],
     queryFn: () =>
       fetchJson(
         `/api/notable-events/mydata/overview?todayStart=${encodeURIComponent(localMidnightIso())}`, z.array(myDataOverviewEntrySchema),
       ),
+    initialData,
     refetchInterval: 5000,
     refetchOnWindowFocus: "always",
     staleTime: 1000,

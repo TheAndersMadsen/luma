@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import { DashboardView } from "@/components/DashboardView";
 import { parseDashboardFilter, parseDashboardViewMode } from "@/lib/contracts/dashboard";
 import type { DashboardQueryData } from "@/lib/queries";
 import { getDashboardContent } from "@/server/domain/dashboard";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Memories",
+};
 
 interface MemoriesPageProps {
   readonly searchParams: Promise<{
