@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import { PinDeviceProvider } from "./PinDeviceProvider";
 import { PinServiceLostBanner } from "./_lib/PaneShell";
+
+export const metadata: Metadata = {
+  title: "Connect your Pin",
+};
 
 /**
  * The Pin console shell.

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { usePathname } from "next/navigation";
 
 import { AiMicIcon } from "@/icons";
-import { AiMicChat, AssistantStatusChip } from "./AiMicChat";
+import { AiMicChat, AssistantStatusChip, useAssistantStatus } from "./AiMicChat";
 import styles from "./floatingAssistant.module.css";
 
 type AssistantContextValue = {
@@ -86,7 +86,7 @@ export function AssistantProvider({ enabled, children }: { enabled: boolean; chi
               </span>
               <span>
                 <span id="ai-pin-assistant-title" className={styles.title}>Ai Mic</span>
-                <span className={styles.subtitle}>Ask anything</span>
+                <AssistantHeaderSubtitle />
               </span>
             </div>
             <div className={styles.headerActions}>
@@ -105,4 +105,13 @@ export function AssistantProvider({ enabled, children }: { enabled: boolean; chi
       ) : null}
     </AssistantContext.Provider>
   );
+}
+
+function AssistantHeaderSubtitle() {
+  const { data } = useAssistantStatus();
+  const label =
+    data?.assistant && data.model && data.model !== "unknown" && data.model !== "unreachable"
+      ? data.model
+      : "Powered by Cosmos";
+  return <span className={styles.subtitle}>{label}</span>;
 }

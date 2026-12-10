@@ -284,7 +284,19 @@ export default function ConnectPinPage() {
           </div>
 
           {serviceStatus === "online" ? (
-            <DeviceRow label="Pin name" value={device?.display_name ?? "—"} />
+            <>
+              <DeviceRow label="Pin name" value={device?.display_name ?? "—"} />
+              {device?.versions?.components.find((c) => c.role === "server")?.version_name ? (
+                <DeviceRow
+                  label="Luma runtime"
+                  value={device.versions.components.find((c) => c.role === "server")!.version_name!}
+                  mono
+                />
+              ) : null}
+              {device?.versions?.os?.humane_display_version ? (
+                <DeviceRow label="arcOS" value={device.versions.os.humane_display_version} mono />
+              ) : null}
+            </>
           ) : serviceStatus === "offline" ? (
             <div className={styles.stateRow}>
               <StatusMessage tone="warning" onRetry={() => void refreshService()}>

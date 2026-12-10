@@ -797,12 +797,18 @@ export function SpotifyServiceCard({
                 ) : null}
               </div>
             )
-          ) : (
+          ) : spotifySelected || status.active_provider !== activeProvider ? (
             <div className={styles.summary}>
-              <span>{state?.copy}</span>
-              {status.username ? <span className={styles.account}>{status.username}</span> : null}
+              <span>
+                {spotifySelected
+                  ? state?.copy
+                  : `Currently playing from ${providerOption(status.active_provider).label}.`}
+              </span>
+              {spotifySelected && status.username ? (
+                <span className={styles.account}>{status.username}</span>
+              ) : null}
             </div>
-          )}
+          ) : null}
 
           {pinOutOfStep && status.pin_active_provider && status.pin_active_provider !== activeProvider ? (
             <div className={styles.noticeArea} data-testid="music-pin-out-of-step">
@@ -1021,7 +1027,12 @@ export function SpotifyServiceCard({
                 </div>
               )}
 
-              {status.state !== "unavailable" ? (
+              {status.state !== "unavailable" &&
+              (dirty ||
+                (spotifySelected &&
+                  (status.state === "not_configured" ||
+                    status.state === "ready" ||
+                    status.state === "error"))) ? (
                 <div className={styles.actions}>
                   <button
                     type="button"

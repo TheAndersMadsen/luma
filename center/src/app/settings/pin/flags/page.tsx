@@ -18,6 +18,7 @@ import {
   SaveBar,
 } from "../_lib/PaneShell";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
+import { useOptionalPinDevice } from "../PinDeviceProvider";
 import { usePinPaneSession } from "../_lib/pinSession";
 import { deviceErrorMessage } from "../_lib/deviceErrorPresentation";
 import {
@@ -83,6 +84,7 @@ const LEGACY_GATES = new Set(["humane_clock_enabled", "humane_cmu_ultra_enabled"
 
 export default function PinFlagsPane() {
   const { client, serviceStatus, connectionError, attachedWithoutServer } = usePinPaneSession();
+  const pinDevice = useOptionalPinDevice();
   const canQuery = client !== null && serviceStatus === "online";
 
   const [data, setData] = useState<FeatureFlagsResponse | null>(null);
@@ -234,9 +236,22 @@ export default function PinFlagsPane() {
           label="Save changes"
         />
       ) : (
-        <StatusMessage tone="info">
-          Viewing over wireless link. Connect your Pin with a USB cable to save changes.
-        </StatusMessage>
+        <div className={local.remoteNotice}>
+          <StatusMessage tone="info">
+            Viewing over wireless link. Connect your Pin with a USB cable to save changes.
+          </StatusMessage>
+          {pinDevice?.support?.supported ? (
+            <div className={styles.actionRow}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => void pinDevice.connect().catch(() => undefined)}
+              >
+                Connect Pin via USB
+              </button>
+            </div>
+          ) : null}
+        </div>
       )}
 
       {saveStatus === "saved" && saveMessage ? (

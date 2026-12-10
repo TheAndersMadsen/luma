@@ -155,6 +155,7 @@ export function useOptionalPinDevice(): PinDeviceContextValue | null {
 export const PIN_QUERY_KEY = "pin-device";
 
 const HEALTH_CHECK_INTERVAL_MS = 15_000;
+const REMOTE_KEEPALIVE_INTERVAL_MS = 60_000;
 const STREAM_STALE_MS = 45_000;
 const HEALTH_PROBE_TIMEOUT_MS = 5_000;
 const REMOTE_PROBE_TIMEOUT_MS = 2_500;
@@ -565,17 +566,6 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
         setLocalError((current) =>
           current === PIN_SERVICE_LOST_MESSAGE ? null : current,
         );
-        try {
-          const deviceInfo = await activeClient.getDevice(
-            AbortSignal.timeout(REMOTE_PROBE_TIMEOUT_MS),
-          );
-          if (!stale()) setDevice(deviceInfo);
-        } catch (deviceError) {
-          logWarn("pin-device", "Could not refresh remote device info", {
-            errorName: deviceError instanceof Error ? deviceError.name : "UnknownError",
-          });
-        }
-        void queryClient.invalidateQueries({ queryKey: [PIN_QUERY_KEY] });
       } catch (probeError) {
         if (stale()) return;
         const unpaired = remoteUnpairedReason(probeError);
@@ -599,12 +589,12 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const intervalId = setInterval(() => void pollRemote(), HEALTH_CHECK_INTERVAL_MS);
+    const intervalId = setInterval(() => void pollRemote(), REMOTE_KEEPALIVE_INTERVAL_MS);
     return () => {
       disposed = true;
       clearInterval(intervalId);
     };
-  }, [client, serviceStatus, usbConnecting, queryClient, settleUnpaired]);
+  }, [client, serviceStatus, usbConnecting, settleUnpaired]);
 
   // INFERRED Luma recovery: losing Device Services does not lose ADB. Keep
   // probing the attached Pin so the offline message's promise to reconnect is

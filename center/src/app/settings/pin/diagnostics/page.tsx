@@ -102,6 +102,37 @@ export default function PinDiagnosticsPane() {
   const saving = controller.saveStatus === "saving";
   const versions = device?.versions;
 
+  const versionsSection = (
+    <PaneSection title="Software on this Pin" testId="pin-diagnostics-versions">
+      {versions ? (
+        <div className={styles.formRow}>
+          <p className={styles.formHelp}>
+            {usbClient
+              ? "Versions reported by the connected Pin over USB."
+              : "Versions reported wirelessly by your paired Pin."}
+          </p>
+          <dl className={styles.factList}>
+            <dt>arcOS</dt>
+            <dd>{versions.os.humane_display_version || "Unavailable"}</dd>
+            {versions.components.map((component) => (
+              <ComponentVersionRow
+                key={component.package_name}
+                label={component.label}
+                version={component.version_name}
+              />
+            ))}
+          </dl>
+        </div>
+      ) : (
+        <div className={settings.stateRow}>
+          <span className={settings.muted}>
+            This Pin&rsquo;s server does not report component versions.
+          </span>
+        </div>
+      )}
+    </PaneSection>
+  );
+
   const elsewhereSection = (
     <PaneSection title="Elsewhere" testId="pin-diagnostics-elsewhere">
       <div className={settings.additionRow}>
@@ -136,6 +167,8 @@ export default function PinDiagnosticsPane() {
     <>
       <CosmosDiagnosticsSection />
 
+      {!usbClient && versions ? versionsSection : null}
+
       {!usbClient ? (
         attachedWithoutServer ? (
           <DeviceRequired
@@ -145,7 +178,11 @@ export default function PinDiagnosticsPane() {
           />
         ) : (
           <UsbRequired
-            what="device logs, remote APK install, and installed software details"
+            what={
+              versions
+                ? "device logs and remote APK install"
+                : "device logs, remote APK install, and installed software details"
+            }
             cosmosNote="Your Cosmos server health, assistant status, and last Pin check-in above work any time without a cable."
           />
         )
@@ -215,32 +252,7 @@ export default function PinDiagnosticsPane() {
             </div>
           </PaneSection>
 
-          <PaneSection title="Software on this Pin" testId="pin-diagnostics-versions">
-            {versions ? (
-              <div className={styles.formRow}>
-                <p className={styles.formHelp}>
-                  Versions reported by the connected Pin.
-                </p>
-                <dl className={styles.factList}>
-                  <dt>arcOS</dt>
-                  <dd>{versions.os.humane_display_version || "Unavailable"}</dd>
-                  {versions.components.map((component) => (
-                    <ComponentVersionRow
-                      key={component.package_name}
-                      label={component.label}
-                      version={component.version_name}
-                    />
-                  ))}
-                </dl>
-              </div>
-            ) : (
-              <div className={settings.stateRow}>
-                <span className={settings.muted}>
-                  This Pin&rsquo;s server does not report component versions.
-                </span>
-              </div>
-            )}
-          </PaneSection>
+          {versionsSection}
 
           <UnsavedChangesGuard when={request !== null} />
         </>
