@@ -2,19 +2,19 @@
 
 .sysLayout {
   display: grid;
-  grid-template-columns: var(--sys-layout-sidebar-width) minmax(0, 760px);
-  gap: 40px;
+  grid-template-columns: var(--sys-layout-sidebar-width) minmax(0, 740px);
+  gap: 36px;
   justify-content: center;
-  max-width: 1120px;
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 24px 24px calc(140px + env(safe-area-inset-bottom));
+  padding: 16px 24px calc(128px + env(safe-area-inset-bottom));
 }
 
 .sysLayoutSidebar {
   position: sticky;
-  top: calc(var(--toolbarHeight) + 24px);
+  top: calc(var(--toolbarHeight) + 20px);
   align-self: start;
-  max-height: calc(100dvh - var(--toolbarHeight) - 128px - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - var(--toolbarHeight) - 120px - env(safe-area-inset-bottom));
   overflow-y: auto;
   padding-right: 6px;
   scrollbar-width: thin;
@@ -22,26 +22,28 @@
 
 .settingsOverview {
   grid-template-columns: minmax(0, 1fr);
-  max-width: 1080px;
+  max-width: 980px;
 }
 
 .settingsWelcome {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  margin: -6px 0 28px;
+  gap: 16px;
+  margin: 0 0 20px;
 }
 
 .settingsWelcome > p {
   color: var(--luma-text-muted);
-  font-size: 16px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 1.45;
   margin: 0;
 }
 
 .settingsWelcome .settingsSearch {
-  width: min(100%, 340px);
+  width: min(100%, 320px);
+  min-height: 42px;
+  padding: 0 14px;
   margin: 0;
   flex: none;
 }
@@ -74,19 +76,19 @@
 
 .pinOverview {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   border: 1px solid var(--luma-divider);
-  border-radius: 24px;
+  border-radius: 20px;
   background: linear-gradient(115deg, #172824 0%, var(--luma-colors-penumbra-base) 65%);
-  margin-bottom: 32px;
+  margin-bottom: 20px;
   overflow: hidden;
 }
 
 .pinOverviewLink {
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 30px;
+  gap: 18px;
+  padding: 22px 24px;
 }
 
 .pinOverviewLink:hover {
@@ -135,27 +137,27 @@
   gap: 9px;
 }
 
-.pinOverviewText > strong { font-size: 24px; font-weight: 500; }
-.pinOverviewText > span { color: var(--luma-text-muted); font-size: 13px; line-height: 1.6; }
-.pinOverviewText small { color: var(--luma-colors-beam-base); font-size: 13px; font-weight: 500; margin-top: 5px; }
+.pinOverviewText > strong { font-size: 21px; font-weight: 500; letter-spacing: -0.015em; }
+.pinOverviewText > span { color: var(--luma-text-muted); font-size: 13px; line-height: 1.5; }
+.pinOverviewText small { color: var(--luma-colors-beam-base); font-size: 13px; font-weight: 500; margin-top: 2px; }
 .onlineDot, .neutralDot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; background: var(--luma-text-muted); vertical-align: middle; }
 .onlineDot { background: var(--luma-colors-beam-base); box-shadow: 0 0 8px rgba(0, 255, 224, 0.55); }
-.setupShortcut { padding: 26px 28px; border-left: 1px solid var(--luma-divider); justify-content: center; gap: 10px; }
-.setupShortcut strong { font-size: 16px; font-weight: 500; }
-.setupShortcut > span { color: var(--luma-text-muted); font-size: 13px; line-height: 1.5; margin-bottom: 4px; }
+.setupShortcut { padding: 20px 24px; border-left: 1px solid var(--luma-divider); justify-content: center; gap: 7px; }
+.setupShortcut strong { font-size: 15px; font-weight: 500; }
+.setupShortcut > span { color: var(--luma-text-muted); font-size: 13px; line-height: 1.45; margin-bottom: 4px; }
 .setupShortcutAction {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 14px;
-  border-radius: 11px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   color: var(--luma-colors-beam-base);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   transition:
     background-color var(--transition-duration) ease-out,
@@ -171,14 +173,14 @@
   outline-offset: -2px;
 }
 
-.settingsGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; }
-.settingsCategory, .advancedSettings { min-width: 0; border: 1px solid var(--luma-divider); border-radius: 18px; background: var(--luma-colors-penumbra-base); overflow: hidden; }
-.categoryIntro { padding: 20px 24px 16px; border-bottom: 1px solid var(--luma-divider); }
-.categoryIntro h2 { margin: 0 0 4px; font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
-.categoryIntro p { margin: 0; color: var(--luma-text-muted); font-size: 13px; line-height: 1.5; }
-.settingsCategory .additionRowTitle, .advancedSettings .additionRowTitle { font-size: 15px; }
-.settingsCategory .additionRowDesc, .advancedSettings .additionRowDesc { font-size: 13px; font-weight: 400; line-height: 1.5; }
-.settingsCategory .settingsIndexRow { min-height: 82px; }
+.settingsGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 16px; }
+.settingsCategory, .advancedSettings { min-width: 0; border: 1px solid var(--luma-divider); border-radius: 16px; background: var(--luma-colors-penumbra-base); overflow: hidden; display: flex; flex-direction: column; }
+.categoryIntro { padding: 16px 20px 12px; border-bottom: 1px solid var(--luma-divider); }
+.categoryIntro h2 { margin: 0 0 2px; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; }
+.categoryIntro p { margin: 0; color: var(--luma-text-muted); font-size: 13px; line-height: 1.4; }
+.settingsCategory .additionRowTitle, .advancedSettings .additionRowTitle { font-size: 14px; }
+.settingsCategory .additionRowDesc, .advancedSettings .additionRowDesc { font-size: 12.5px; font-weight: 400; line-height: 1.4; }
+.settingsCategory .settingsIndexRow { min-height: 60px; padding: 12px 20px; gap: 16px; }
 .settingsIndexAction {
   flex: none;
   color: var(--luma-colors-beam-base);
@@ -195,17 +197,18 @@
 }
 .settingsIndexAction svg { transform: rotate(180deg); }
 .advancedSettings { grid-column: 1 / -1; background: transparent; }
-.advancedSettings > summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 24px; cursor: pointer; list-style: none; transition: background-color var(--transition-duration) ease-out; }
+.advancedSettings > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; cursor: pointer; list-style: none; transition: background-color var(--transition-duration) ease-out; }
 .advancedSettings > summary:hover { background: rgba(255, 255, 255, 0.025); }
 .advancedSettings > summary:focus-visible { outline: 2px solid var(--luma-colors-beam-base); outline-offset: -2px; }
 .advancedSettings > summary::-webkit-details-marker { display: none; }
-.advancedSettings > summary > span:first-child { display: grid; gap: 4px; }
-.advancedSettings strong { font-size: 17px; font-weight: 500; }
-.advancedSettings small { color: var(--luma-text-muted); font-size: 13px; line-height: 1.5; }
-.disclosureMark { font-size: 24px; font-weight: 300; color: var(--luma-text-muted); transition: transform 150ms; }
+.advancedSettings > summary > span:first-child { display: grid; gap: 2px; }
+.advancedSettings strong { font-size: 15px; font-weight: 500; }
+.advancedSettings small { color: var(--luma-text-muted); font-size: 12.5px; line-height: 1.4; }
+.disclosureMark { font-size: 22px; font-weight: 300; color: var(--luma-text-muted); transition: transform 150ms; }
 .advancedSettings[open] .disclosureMark { transform: rotate(45deg); }
 .advancedSettings[open] > summary { border-bottom: 1px solid var(--luma-divider); }
 .advancedSettings > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.advancedSettings .settingsIndexRow { min-height: 60px; padding: 12px 20px; gap: 16px; }
 .searchCaption { color: var(--luma-text-muted); font-size: 14px; margin: 0 0 20px; }
 
 .navTop {
@@ -300,7 +303,11 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 4px 0 28px;
+  padding: 4px 0 24px;
+}
+
+.settingsPageHeaderOverview {
+  padding: 4px 0 12px;
 }
 
 .settingsPageHeaderLeftButton {
