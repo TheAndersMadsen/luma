@@ -12,7 +12,7 @@ import { AiMicIcon, GenericMusicIcon, PhoneIcon, SearchIcon, TranslationIcon } f
 import type { AiMicRecord, MusicRecord, PhoneCallRecord, TranslationRecord } from "@/lib/contracts/events";
 import { albumTint, callDisplayName, callSummary, formatTimestamp, isSealedEvent } from "@/lib/format";
 import { musicPresentation, musicProviderLabel } from "@/lib/musicActivityPresentation";
-import { useMyData, useMyDataSearch, type SearchableDomain } from "@/lib/queries";
+import { useMyData, useMyDataSearch, type MyDataPageData, type SearchableDomain } from "@/lib/queries";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import search from "./myDataSearch.module.css";
@@ -81,7 +81,13 @@ const SESSION_EXPIRED = (
  * the recovered `{uuid, userCreatedAt, data: {eventData}}` shape, already
  * filtered, opened, renamed and grouped. Each view only lays it out.
  */
-export function DomainView({ domain }: { domain: Domain }) {
+export function DomainView<K extends Domain>({
+  domain,
+  initialPage,
+}: {
+  domain: K;
+  initialPage?: MyDataPageData<K>;
+}) {
   const searchable = isSearchable(domain);
   const [typed, setTyped] = useState("");
   // What Cosmos is asked: the trimmed words, once typing pauses.
@@ -95,7 +101,7 @@ export function DomainView({ domain }: { domain: Domain }) {
   const searching = searchable && term !== "";
 
   const { data, isLoading, isError, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useMyData(domain, { enabled: !searching });
+    useMyData(domain, { enabled: !searching, initialPage });
   const matches = useMyDataSearch(searchable ? domain : null, searching ? term : "");
   const queryClient = useQueryClient();
   const title = TITLES[domain];
@@ -224,7 +230,7 @@ export function DomainView({ domain }: { domain: Domain }) {
 
   // The search field appears with the rows it searches: not over a list that
   // is still loading, failed, or empty.
-  if (isLoading) {
+  if (isLoading && !data) {
     return (
       <DetailView title={title}>
         <RowsSkeleton count={6} />

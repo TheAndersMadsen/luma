@@ -275,6 +275,13 @@ export function useMyDataOverview(initialData?: MyDataOverviewQueryData) {
 /** Rows per My Data page. Older pages load on request. */
 export const MY_DATA_PAGE_SIZE = 50;
 
+export type MyDataPageData<K extends keyof DomainRecord = keyof DomainRecord> = {
+  data: DomainRecord[K][];
+  total: number;
+  page: number;
+  last: boolean;
+} & SourceInfo;
+
 /**
  * One My Data domain, newest first, a page at a time: Cosmos pages the whole
  * history, so nothing past the first page is out of reach.
@@ -283,12 +290,15 @@ export const MY_DATA_PAGE_SIZE = 50;
  * hidden tab does not need that twelve times a minute. `refetchOnWindowFocus`
  * still makes the list current the moment the tab is looked at again.
  */
-export function useMyData<K extends keyof DomainRecord>(domain: K, { enabled = true } = {}) {
+export function useMyData<K extends keyof DomainRecord>(
+  domain: K,
+  { enabled = true, initialPage }: { enabled?: boolean; initialPage?: MyDataPageData<K> } = {},
+) {
   return useInfiniteQuery({
     queryKey: ["mydata", domain],
     enabled,
     initialPageParam: 0,
-    queryFn: async ({ pageParam }) => {
+    queryFn: async ({ pageParam }): Promise<MyDataPageData<K>> => {
       const res = await fetchJson(
         `/api/notable-events/mydata?domain=${domain}&page=${pageParam}&size=${MY_DATA_PAGE_SIZE}`, springPageSchema(domainRecordSchemas[domain]),
       );
@@ -296,12 +306,15 @@ export function useMyData<K extends keyof DomainRecord>(domain: K, { enabled = t
       // how many this page holds.
       return {
         ...res,
-        data: res.data.content,
+        data: res.data.content as DomainRecord[K][],
         total: res.data.totalElements,
         page: res.data.number ?? pageParam,
         last: res.data.last !== false,
       };
     },
+    initialData: initialPage
+      ? { pages: [initialPage], pageParams: [initialPage.page] }
+      : undefined,
     getNextPageParam: (lastPage) => (lastPage.last ? undefined : lastPage.page + 1),
     refetchInterval: 30_000,
     refetchOnWindowFocus: "always",

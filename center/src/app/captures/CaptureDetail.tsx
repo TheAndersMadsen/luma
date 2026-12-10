@@ -50,10 +50,12 @@ export function CaptureDetailBody({
   uuid,
   createdAt,
   mode,
+  onClose,
 }: {
   uuid: string;
   createdAt?: string;
   mode: "modal" | "page";
+  onClose?: () => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -287,7 +289,8 @@ export function CaptureDetailBody({
 
   /** Modal closes back to the grid. The full page returns to /captures. */
   function close() {
-    if (mode === "modal") router.back();
+    if (onClose) onClose();
+    else if (mode === "modal") router.back();
     else router.push("/captures");
   }
 

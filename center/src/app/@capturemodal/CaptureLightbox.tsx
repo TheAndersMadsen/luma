@@ -15,10 +15,13 @@ import styles from "@/components/captureDetail.module.css";
  * to the grid underneath. The detail itself is the shared <CaptureDetailBody>, so
  * the modal and the /captures/[id] full page render an identical capture.
  */
+const LIGHTBOX_EXIT_MS = 140;
+
 export function CaptureLightbox({ uuid }: { uuid: string }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
   const [closing, setClosing] = useState(false);
 
   const dismiss = useCallback(() => {
@@ -29,8 +32,20 @@ export function CaptureLightbox({ uuid }: { uuid: string }) {
     }
     closingRef.current = true;
     setClosing(true);
-    window.setTimeout(() => router.back(), 200);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      router.back();
+    }, LIGHTBOX_EXIT_MS);
   }, [router]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useDialogFocus({ open: true, dialogRef, onDismiss: dismiss });
 
@@ -57,7 +72,7 @@ export function CaptureLightbox({ uuid }: { uuid: string }) {
       }}
     >
       <div ref={dialogRef} className={styles.dialog} tabIndex={-1}>
-        <CaptureDetailBody uuid={uuid} mode="modal" />
+        <CaptureDetailBody uuid={uuid} mode="modal" onClose={dismiss} />
       </div>
     </div>,
     document.body,

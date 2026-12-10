@@ -1,7 +1,12 @@
+import type { Metadata } from "next";
 import { DomainView } from "../DomainView";
+import { loadInitialMyDataPage } from "../initialPage";
 
-export const metadata = { title: "Calls" };
+export const dynamic = "force-dynamic";
 
-export default function Page() {
-  return <DomainView domain="CALL" />;
+export const metadata: Metadata = { title: "Calls" };
+
+export default async function Page() {
+  const initialPage = await loadInitialMyDataPage("CALL");
+  return <DomainView domain="CALL" initialPage={initialPage} />;
 }

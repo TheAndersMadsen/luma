@@ -11,7 +11,7 @@
   border-radius: var(--luma-radius-raised);
   background: rgba(19, 20, 20, 0.98);
   box-shadow: var(--outline-shadow), 0 24px 80px rgba(0, 0, 0, 0.65);
-  animation: assistantIn var(--luma-motion-transition) cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: assistantIn var(--luma-motion-transition) var(--luma-ease-out) both;
 }
 
 .panel[hidden] { display: none; }
@@ -87,7 +87,7 @@
 }
 
 @keyframes assistantIn {
-  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 

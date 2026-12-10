@@ -20,11 +20,12 @@
   /* a soft blur so the grid reads as "behind", not gone */
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  animation: fade var(--luma-motion-transition) ease-out;
+  animation: fade var(--luma-motion-transition) var(--luma-ease-out) both;
 }
 
 .backdropClosing {
-  animation: fadeOut var(--luma-motion-transition) ease-in both;
+  animation: fadeOut var(--luma-motion-exit) ease-out both;
+  pointer-events: none;
 }
 
 .dialog {
@@ -36,11 +37,11 @@
   background: var(--luma-colors-eclipse-base);
   box-shadow: var(--outline-shadow), var(--menu-drop-shadow);
   padding: 14px 16px 22px;
-  animation: captureOpen var(--luma-motion-transition) ease-out both;
+  animation: captureOpen var(--luma-motion-transition) var(--luma-ease-out) both;
 }
 
 .backdropClosing .dialog {
-  animation: captureClose var(--luma-motion-transition) ease-in both;
+  animation: captureClose var(--luma-motion-exit) ease-out both;
 }
 
 @keyframes fade {
@@ -58,13 +59,13 @@
 }
 
 @keyframes captureOpen {
-  from { opacity: 0; transform: translateY(8px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { transform: translateY(6px) scale(0.985); }
+  to { transform: translateY(0) scale(1); }
 }
 
 @keyframes captureClose {
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(8px) scale(0.985); }
+  from { transform: translateY(0) scale(1); }
+  to { transform: translateY(4px) scale(0.988); }
 }
 
 /* ---------- shared detail body --------------------------------------------- */

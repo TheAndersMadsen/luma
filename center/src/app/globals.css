@@ -107,9 +107,9 @@
  *   divider, one hairline value: a line between two rows.
  *   status, danger and warning map onto the red-100 / orange-100 scale. A
  *             failure is never rendered in the caption colour.
- *   motion, two tiers: feedback 300ms for a control answering the pointer
- *             (hover, focus, a toggle settling) and transition 600ms for a
- *             larger state change (a dialog or overlay arriving).
+ *   motion, crisp tiers: feedback 160ms for pointer/focus/toggle states,
+ *             transition 200ms for overlays/drawers arriving, exit 140ms for
+ *             dismissals. Full-screen routes never fade from/to black.
  */
 :root {
   --luma-radius-surface: 16px;
@@ -123,10 +123,12 @@
   --luma-status-live: var(--luma-colors-beam-base);
   --luma-status-off: var(--luma-colors-crater-grey-base);
 
-  --luma-motion-feedback: 300ms;
-  --luma-motion-transition: 600ms;
+  --luma-motion-feedback: 160ms;
+  --luma-motion-transition: 200ms;
+  --luma-motion-exit: 140ms;
+  --luma-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --transition-duration: var(--luma-motion-feedback);
-  --luma-motion-fast: var(--luma-motion-feedback);
+  --luma-motion-fast: 140ms;
   --luma-motion-standard: var(--luma-motion-feedback);
 }
 
