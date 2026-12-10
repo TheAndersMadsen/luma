@@ -1,8 +1,15 @@
-export const ACCOUNT_GROUP = "Account & privacy";
-export const PIN_GROUP = "Your Pin";
-export const PIN_DEVICE_DATA_GROUP = "Everyday";
-export const PIN_SETTINGS_GROUP = "Connections";
-export const PIN_ADVANCED_GROUP = "Advanced";
+export const ACCOUNT_GROUP = "Account & privacy" as const;
+export const PIN_GROUP = "Your Pin" as const;
+export const PIN_DEVICE_DATA_GROUP = "Everyday" as const;
+export const PIN_SETTINGS_GROUP = "Connections" as const;
+export const PIN_ADVANCED_GROUP = "Advanced" as const;
+
+export type SettingsGroupId =
+  | typeof PIN_GROUP
+  | typeof PIN_SETTINGS_GROUP
+  | typeof PIN_DEVICE_DATA_GROUP
+  | typeof ACCOUNT_GROUP
+  | typeof PIN_ADVANCED_GROUP;
 
 export interface SettingsRoute {
   readonly title: string;
@@ -16,10 +23,21 @@ export interface SettingsRoute {
 }
 
 export interface SettingsGroup {
-  readonly header: string;
+  readonly header: SettingsGroupId;
   readonly description: string;
   readonly routes: readonly SettingsRoute[];
 }
+
+export interface SettingsPaneInfo {
+  readonly title: string;
+  readonly group: SettingsGroupId | "";
+  readonly description?: string;
+}
+
+const OVERVIEW_SHORTCUT_HREFS: ReadonlySet<string> = new Set([
+  "/settings/account/devices",
+  "/settings/pin/setup",
+]);
 
 /** INFERRED: Luma's task-based navigation. Old technical names remain searchable. */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
@@ -29,7 +47,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     routes: [
       { title: "My Ai Pin", label: "My Ai Pin", href: "/settings/account/devices", description: "Battery, connection and your paired Pins.", testid: "menu-my-devices-link", keywords: ["device", "pair", "battery", "lost", "remove"] },
       { title: "Guided setup", label: "Set up a Pin", href: "/settings/pin/setup", description: "Connect your Pin and follow the steps to get it ready.", testid: "menu-pin-setup-link", keywords: ["setup", "start", "reconnect", "help", "usb", "activate"] },
-      { title: "Assistant & voice", label: "Assistant & voice", href: "/settings/account/services", description: "How your Pin answers, speaks and finds things.", testid: "menu-services-link", keywords: ["services", "cosmos", "providers", "model", "api", "keys", "search", "maps", "speech", "weather", "azure", "google", "codex", "os3"] },
+      { title: "Assistant & voice", label: "Assistant & voice", href: "/settings/account/services", description: "How your Pin answers, speaks and finds things.", testid: "menu-services-link", keywords: ["services", "cosmos", "providers", "model", "api", "keys", "search", "maps", "speech", "weather", "azure", "google", "codex", "os3", "muse", "mcp"] },
       { title: "Pin features", label: "Pin features", href: "/settings/account/features", description: "Choose the experiences you want on your Pin.", testid: "menu-features-link", keywords: ["controls", "behavior", "touchcode", "vision", "catch me up"] },
     ],
   },
@@ -75,34 +93,70 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
 ] as const;
 
-export const SETTINGS_ROUTES = SETTINGS_GROUPS.flatMap((group) => group.routes);
+export const SETTINGS_ROUTES: readonly SettingsRoute[] = SETTINGS_GROUPS.flatMap((group) => group.routes);
 
 export function settingsGroupsFor(operator: boolean): readonly SettingsGroup[] {
-  return SETTINGS_GROUPS.map((group) => ({ ...group, routes: group.routes.filter((route) => !route.operatorOnly || operator) }))
+  return SETTINGS_GROUPS
+    .map((group) => ({
+      ...group,
+      routes: group.routes.filter((route) => !route.operatorOnly || operator),
+    }))
     .filter((group) => group.routes.length > 0);
 }
 
-const FLOW_PANES: Record<string, { title: string; group: string }> = {
+const FLOW_PANES: Readonly<Record<string, SettingsPaneInfo>> = {
   "/settings": { title: "Settings", group: "" },
-  "/settings/pin": { title: "Connect your Pin", group: PIN_GROUP },
+  "/settings/pin": {
+    title: "Connect your Pin",
+    group: PIN_GROUP,
+    description: "Inspect and configure your connected Ai Pin over USB or remote link.",
+  },
 };
 
 export function routeIsActive(pathname: string, route: SettingsRoute): boolean {
   return pathname === route.href || Boolean(route.matchChildren && pathname.startsWith(`${route.href}/`));
 }
 
-export function resolveSettingsPane(pathname: string): { title: string; group: string } {
+export function resolveSettingsPane(pathname: string): SettingsPaneInfo {
   const flow = FLOW_PANES[pathname];
   if (flow) return flow;
   for (const group of SETTINGS_GROUPS) {
     const route = group.routes.find((candidate) => routeIsActive(pathname, candidate));
-    if (route) return { title: route.title, group: group.header };
+    if (route) {
+      return {
+        title: route.title,
+        group: group.header,
+        description: route.description,
+      };
+    }
   }
   return { title: "Settings", group: "" };
 }
 
 export function routeMatchesSearch(route: SettingsRoute, query: string): boolean {
-  const words = query.trim().toLocaleLowerCase().split(/\s+/u);
-  const haystack = [route.label, route.description, ...(route.keywords ?? [])].join(" ").toLocaleLowerCase();
+  const trimmed = query.trim();
+  if (!trimmed) return true;
+  const words = trimmed.toLocaleLowerCase().split(/\s+/u);
+  const haystack = [route.label, route.title, route.description, ...(route.keywords ?? [])]
+    .join(" ")
+    .toLocaleLowerCase();
   return words.every((word) => haystack.includes(word));
+}
+
+export function filterSettingsGroups(
+  groups: readonly SettingsGroup[],
+  query: string,
+  options: { readonly excludeOverviewShortcuts?: boolean } = {},
+): readonly SettingsGroup[] {
+  const searching = query.trim().length > 0;
+  return groups
+    .map((group) => ({
+      ...group,
+      routes: group.routes.filter(
+        (route) =>
+          routeMatchesSearch(route, query) &&
+          (searching || !options.excludeOverviewShortcuts || !OVERVIEW_SHORTCUT_HREFS.has(route.href)),
+      ),
+    }))
+    .filter((group) => group.routes.length > 0);
 }
