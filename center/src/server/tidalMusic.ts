@@ -904,8 +904,15 @@ export async function queryTidal(
     );
   }
 
+  const primary = request.primary?.trim() ?? "";
+  const secondary = request.secondary?.trim() ?? "";
+  const combinedQuery = !primary
+    ? secondary
+    : !secondary || primary.toLowerCase().includes(secondary.toLowerCase())
+      ? primary
+      : `${primary} ${secondary}`;
   const query =
-    [request.primary, request.secondary].filter(Boolean).join(" ").trim() ||
+    combinedQuery ||
     (request.kind === "featured" || request.kind === "top_hits"
       ? "top hits"
       : "");
@@ -956,13 +963,30 @@ export async function queryTidal(
     request.kind === "featured" || request.kind === "top_hits"
       ? "topHits"
       : "tracks";
-  return tracksByIds(
+  let trackIds = await searchResourceIds(
     subject,
-    await searchResourceIds(subject, query, relationship, "tracks", countryCode, limit, signal),
+    query,
+    relationship,
+    "tracks",
     countryCode,
     limit,
     signal,
   );
+  // TIDAL's topHits often returns an artist or album instead of a track; fall
+  // back to direct track search so PlayMusic(Artist + Track) still finds songs.
+  if (trackIds.length === 0 && relationship === "topHits") {
+    signal?.throwIfAborted();
+    trackIds = await searchResourceIds(
+      subject,
+      query,
+      "tracks",
+      "tracks",
+      countryCode,
+      limit,
+      signal,
+    );
+  }
+  return tracksByIds(subject, trackIds, countryCode, limit, signal);
 }
 
 const trackFileSchema = z.object({

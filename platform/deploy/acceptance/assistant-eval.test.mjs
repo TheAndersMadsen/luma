@@ -908,6 +908,9 @@ test("ranked playback evaluates as the configured wearer without exposing that i
     "music-ranked-drake-viral",
     "music-ranked-drake-controversial-2013",
     "music-ranked-michael-jackson-best",
+    "music-polite-ranked-dr-dre",
+    "music-polite-put-on-ranked",
+    "music-latest-release",
   ]);
   for (const spec of ranked) {
     assert.equal(spec.simulateUnlockedPin, true);
@@ -1408,6 +1411,10 @@ test("the production matrix covers reasoning, retrieval, ambiguity, compound wor
     "music-ranked-drake-viral",
     "music-ranked-drake-controversial-2013",
     "music-ranked-michael-jackson-best",
+    "music-polite-ranked-dr-dre",
+    "music-polite-put-on-ranked",
+    "music-latest-release",
+    "music-mood-chill",
     "fresh-web-search",
     "tour-de-france-current",
     "compound-research",

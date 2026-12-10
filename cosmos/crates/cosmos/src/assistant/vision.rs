@@ -113,6 +113,7 @@ pub fn configured() -> bool {
         && matches!(
             assistant.provider,
             crate::integrations::AssistantProvider::OpenAiCompatible
+                | crate::integrations::AssistantProvider::Anthropic
                 | crate::integrations::AssistantProvider::CodexSubscription
         )
 }
@@ -131,12 +132,36 @@ pub async fn complete(
     let config = crate::integrations::active().snapshot().assistant;
     within(limit, async {
         match config.provider {
+            crate::integrations::AssistantProvider::Anthropic if config.configured() => {
+                anthropic_complete(
+                    client(),
+                    config.effective_base_url(),
+                    config.api_key.as_deref().unwrap_or(""),
+                    &config.model,
+                    prompt,
+                    image_urls,
+                )
+                .await
+            }
+            crate::integrations::AssistantProvider::OpenAiCompatible
+                if config.configured()
+                    && crate::integrations::is_anthropic_base_url(&config.base_url) =>
+            {
+                anthropic_complete(
+                    client(),
+                    &config.base_url,
+                    config.api_key.as_deref().unwrap_or(""),
+                    &config.model,
+                    prompt,
+                    image_urls,
+                )
+                .await
+            }
             crate::integrations::AssistantProvider::OpenAiCompatible if config.configured() => {
-                let api_key = config.api_key.as_deref().ok_or(VisionError::Unsupported)?;
                 openai_complete(
                     client(),
                     &config.base_url,
-                    api_key,
+                    config.api_key.as_deref().unwrap_or(""),
                     &config.model,
                     prompt,
                     image_urls,
@@ -193,7 +218,7 @@ pub(crate) async fn openai_complete(
             |url| json!({ "type": "image_url", "image_url": { "url": url, "detail": "low" } }),
         ),
     );
-    let body = json!({
+    let mut body = json!({
         "model": model,
         "messages": [
             {
@@ -201,16 +226,20 @@ pub(crate) async fn openai_complete(
                 "content": "Describe only what the supplied images support. Do not identify people or infer sensitive traits."
             },
             { "role": "user", "content": content }
-        ],
-        "max_tokens": 1024
+        ]
     });
-    let response = client
-        .post(format!(
-            "{}/chat/completions",
-            base_url.trim_end_matches('/')
-        ))
-        .bearer_auth(api_key)
-        .json(&body)
+    if super::llm::uses_max_completion_tokens(base_url, model) {
+        body["max_completion_tokens"] = json!(1024);
+    } else {
+        body["max_tokens"] = json!(1024);
+    }
+    let mut req = client
+        .post(super::llm::chat_completions_url(base_url))
+        .json(&body);
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key);
+    }
+    let response = req
         .send()
         .await
         .map_err(|_| VisionError::Transport)?
@@ -218,6 +247,71 @@ pub(crate) async fn openai_complete(
         .map_err(|_| VisionError::Transport)?;
     let value: Value = response.json().await.map_err(|_| VisionError::Malformed)?;
     response_text(&value).ok_or(VisionError::Malformed)
+}
+
+/// One native Anthropic Messages multimodal completion.
+pub(crate) async fn anthropic_complete(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    prompt: &str,
+    image_urls: &[String],
+) -> Result<String, VisionError> {
+    let image_urls = sanitize_image_urls(image_urls)?;
+    let mut content = Vec::with_capacity(image_urls.len() + 1);
+    for url in &image_urls {
+        let (header, data) = url.split_once(',').ok_or(VisionError::InvalidImage)?;
+        let media_type = header
+            .strip_prefix("data:")
+            .and_then(|rest| rest.strip_suffix(";base64"))
+            .ok_or(VisionError::InvalidImage)?;
+        content.push(json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": media_type,
+                "data": data,
+            }
+        }));
+    }
+    content.push(json!({ "type": "text", "text": prompt }));
+    let body = json!({
+        "model": model,
+        "max_tokens": 1024,
+        "system": "Describe only what the supplied images support. Do not identify people or infer sensitive traits.",
+        "messages": [{ "role": "user", "content": content }],
+    });
+    let mut req = client
+        .post(super::llm::anthropic_messages_url(base_url))
+        .header("anthropic-version", "2023-06-01")
+        .json(&body);
+    if !api_key.trim().is_empty() {
+        req = req.header("x-api-key", api_key.trim());
+    }
+    let response = req
+        .send()
+        .await
+        .map_err(|_| VisionError::Transport)?
+        .error_for_status()
+        .map_err(|_| VisionError::Transport)?;
+    let value: Value = response.json().await.map_err(|_| VisionError::Malformed)?;
+    let text = value
+        .get("content")
+        .and_then(Value::as_array)
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|block| block.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default();
+    let trimmed = text.trim();
+    (!trimmed.is_empty())
+        .then(|| trimmed.to_owned())
+        .ok_or(VisionError::Malformed)
 }
 
 fn response_text(value: &Value) -> Option<String> {
@@ -236,4 +330,106 @@ fn response_text(value: &Value) -> Option<String> {
         .collect::<Vec<_>>()
         .join("");
     (!text.trim().is_empty()).then(|| text.trim().to_owned())
+}
+
+#[cfg(test)]
+mod provider_vision_tests {
+    use super::{anthropic_complete, openai_complete};
+    use axum::{Json, Router, extract::State, http::HeaderMap, routing::post};
+    use std::sync::{Arc, Mutex};
+
+    const ONE_BY_ONE_PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    #[tokio::test]
+    async fn anthropic_vision_sends_base64_image_block_and_parses_text() {
+        type CapturedVision = Arc<Mutex<(Option<String>, serde_json::Value)>>;
+        let captured: CapturedVision = Arc::new(Mutex::new((None, serde_json::Value::Null)));
+        let app = Router::new()
+            .route(
+                "/v1/messages",
+                post(
+                    |State(state): State<CapturedVision>,
+                     headers: HeaderMap,
+                     Json(body): Json<serde_json::Value>| async move {
+                        let key = headers
+                            .get("x-api-key")
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_owned);
+                        *state.lock().unwrap() = (key, body);
+                        Json(serde_json::json!({
+                            "content": [{ "type": "text", "text": "A single pixel." }]
+                        }))
+                    },
+                ),
+            )
+            .with_state(captured.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let text = anthropic_complete(
+            &reqwest::Client::new(),
+            &format!("http://{addr}/v1"),
+            "sk-ant-vision",
+            "claude-sonnet-4-6",
+            "Describe it.",
+            &[ONE_BY_ONE_PNG.to_owned()],
+        )
+        .await
+        .unwrap();
+        server.abort();
+
+        assert_eq!(text, "A single pixel.");
+        let guard = captured.lock().unwrap();
+        assert_eq!(guard.0.as_deref(), Some("sk-ant-vision"));
+        let blocks = guard.1["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(blocks[0]["type"], "image");
+        assert_eq!(blocks[0]["source"]["type"], "base64");
+        assert_eq!(blocks[0]["source"]["media_type"], "image/png");
+        assert_eq!(blocks[1]["type"], "text");
+    }
+
+    #[tokio::test]
+    async fn openai_vision_omits_auth_when_key_empty_and_uses_max_completion_tokens_for_gpt5() {
+        let captured = Arc::new(Mutex::new((false, serde_json::Value::Null)));
+        let app = Router::new()
+            .route(
+                "/v1/chat/completions",
+                post(
+                    |State(state): State<Arc<Mutex<(bool, serde_json::Value)>>>,
+                     headers: HeaderMap,
+                     Json(body): Json<serde_json::Value>| async move {
+                        *state.lock().unwrap() = (headers.contains_key("authorization"), body);
+                        Json(serde_json::json!({
+                            "choices": [{ "message": { "content": "OK" } }]
+                        }))
+                    },
+                ),
+            )
+            .with_state(captured.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let text = openai_complete(
+            &reqwest::Client::new(),
+            &format!("http://{addr}/v1"),
+            "",
+            "gpt-5.4",
+            "Reply with OK.",
+            &[ONE_BY_ONE_PNG.to_owned()],
+        )
+        .await
+        .unwrap();
+        server.abort();
+
+        assert_eq!(text, "OK");
+        let guard = captured.lock().unwrap();
+        assert!(!guard.0, "empty key must omit Authorization header");
+        assert_eq!(guard.1["max_tokens"], 1024);
+    }
 }

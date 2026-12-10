@@ -49,7 +49,7 @@ const OS3_SAVED: Os3View = {
 
 type AssistantProfile = {
   name: string;
-  provider: "openai-compatible" | "codex-subscription";
+  provider: "openai-compatible" | "anthropic" | "codex-subscription";
   base_url: string;
   api_key_configured: boolean;
   model: string;
@@ -489,5 +489,48 @@ describe("CosmosServicesCard", () => {
       "Your session expired, so your Cosmos settings couldn’t be read.",
     );
     expect(within(notice).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/login");
+  });
+
+  it("fills popular cloud and local AI provider presets cleanly and allows keyless testing for Ollama", async () => {
+    const writes: Array<{ assistant?: Record<string, unknown> }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") writes.push(JSON.parse(String(init.body)));
+      return respond(integrationsView(OS3_OFF, { profile: "Gateway", profiles: [GATEWAY] }));
+    }));
+    const user = userEvent.setup();
+    render(<CosmosServicesCard operator />);
+
+    await user.click(await screen.findByText("Assistant", { selector: "summary strong" }));
+    await user.click(screen.getByRole("button", { name: "New profile" }));
+
+    const preset = screen.getByLabelText(/^Quick setup/);
+    await user.selectOptions(preset, "anthropic");
+    expect(screen.getByLabelText(/^Provider/)).toHaveValue("anthropic");
+    expect(screen.getByLabelText(/^API base URL/)).toHaveValue("https://api.anthropic.com/v1");
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("claude-sonnet-4-6");
+    expect(screen.getByLabelText(/^Profile name/)).toHaveValue("Anthropic");
+    // Remote Anthropic requires an API key before Test Assistant enables.
+    expect(screen.getByRole("button", { name: "Test Assistant" })).toBeDisabled();
+
+    await user.selectOptions(preset, "gemini");
+    expect(screen.getByLabelText(/^Provider/)).toHaveValue("openai-compatible");
+    expect(screen.getByLabelText(/^API base URL/)).toHaveValue("https://generativelanguage.googleapis.com/v1beta/openai");
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("gemini-2.5-flash");
+    expect(screen.getByRole("button", { name: "Test Assistant" })).toBeDisabled();
+
+    await user.selectOptions(preset, "ollama");
+    expect(screen.getByLabelText(/^Provider/)).toHaveValue("openai-compatible");
+    expect(screen.getByLabelText(/^API base URL/)).toHaveValue("http://host.docker.internal:11434/v1");
+    // Local Ollama works without an API key, so Test Assistant enables once named.
+    expect(screen.getByRole("button", { name: "Test Assistant" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.assistant).toMatchObject({
+      provider: "openai-compatible",
+      base_url: "http://host.docker.internal:11434/v1",
+      api_key: "",
+      save_profile: "Ollama",
+    });
   });
 });

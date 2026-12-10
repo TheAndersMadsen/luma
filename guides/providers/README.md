@@ -10,9 +10,11 @@ to the provider.
 
 You only need two services to start:
 
-1. Choose one assistant connection:
+1. Choose one assistant connection (using **Quick setup** in Center for
+   OpenRouter, OpenAI, Anthropic Claude, Google Gemini, Z.AI GLM, xAI Grok,
+   DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, Ollama, or LM Studio):
    [OpenRouter](openrouter.md), [OpenAI API](openai-api.md), a
-   [Codex subscription](codex-subscription.md), or another
+   [Codex subscription](codex-subscription.md), native Anthropic API, or another
    [OpenAI-compatible server](openai-compatible.md).
 2. Set up [Azure Speech](azure-speech.md) so the Pin can speak its answers.
 

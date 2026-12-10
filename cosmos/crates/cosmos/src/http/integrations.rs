@@ -406,7 +406,8 @@ pub(super) async fn integrations_view(
             }
         };
     let assistant_configured = match config.assistant.provider {
-        crate::integrations::AssistantProvider::OpenAiCompatible => config.assistant.configured(),
+        crate::integrations::AssistantProvider::OpenAiCompatible
+        | crate::integrations::AssistantProvider::Anthropic => config.assistant.configured(),
         crate::integrations::AssistantProvider::CodexSubscription => {
             config.assistant.configured() && codex.connected
         }
@@ -514,6 +515,97 @@ pub(super) async fn update_integrations(
     ))
 }
 
+/// Translate an assistant test failure into an actionable, secret-free message.
+fn assistant_test_error_message(error: &crate::assistant::llm::LlmError) -> &'static str {
+    use crate::assistant::llm::LlmError;
+    match error {
+        LlmError::Status(401 | 403) => {
+            "The provider rejected the API key (HTTP 401/403). Check the key and account permissions."
+        }
+        LlmError::Status(404) => {
+            "The provider returned HTTP 404. Check the API base URL and model name."
+        }
+        LlmError::Status(400) => {
+            "The provider rejected the request (HTTP 400). Check the model name and reasoning effort setting."
+        }
+        LlmError::Status(429) => {
+            "The provider rate-limited the request or has no remaining credits (HTTP 429)."
+        }
+        LlmError::Status(code) if *code >= 500 => {
+            "The provider returned a server error (HTTP 5xx). Try again shortly."
+        }
+        LlmError::Status(code) if *code > 0 => {
+            "The provider refused the test request. Check the base URL, API key, and model."
+        }
+        LlmError::Status(_) | LlmError::Transport(_) => {
+            "Cosmos could not reach the assistant URL. Check the base URL and network."
+        }
+        LlmError::Malformed => {
+            "The provider returned an unexpected response format. Check that the URL matches the selected provider."
+        }
+        #[cfg(test)]
+        LlmError::ScriptExhausted => "Test model script exhausted.",
+    }
+}
+
+/// Test text completion first so text-only models succeed with clear status,
+/// then probe vision separately to report whether photo understanding works.
+async fn assistant_integration_test(
+    multimodal_message: &'static str,
+) -> Result<Json<IntegrationTestView>, DemoError> {
+    use crate::assistant::llm::{ChatMessage, ChatModel, ConfiguredChatModel};
+    let model = ConfiguredChatModel::external_only();
+    let messages = [ChatMessage::user(
+        "This is a connection test. Reply with OK.",
+    )];
+    let text_result = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        model.complete(&messages, &[]),
+    )
+    .await;
+    match text_result {
+        Err(_) => {
+            return Err(demo_error(
+                StatusCode::GATEWAY_TIMEOUT,
+                "The assistant test timed out. Check the base URL, model, and provider status.",
+            ));
+        }
+        Ok(Err(error)) => {
+            return Err(demo_error(
+                StatusCode::BAD_GATEWAY,
+                assistant_test_error_message(&error),
+            ));
+        }
+        Ok(Ok(reply)) => {
+            if reply
+                .content
+                .as_deref()
+                .map(str::trim)
+                .is_none_or(str::is_empty)
+            {
+                return Err(demo_error(
+                    StatusCode::BAD_GATEWAY,
+                    "The assistant returned an empty reply. Check the model name and token limit.",
+                ));
+            }
+        }
+    }
+    let image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".to_owned();
+    let vision_ok = crate::assistant::vision::complete(
+        "This is a connection test. Reply with OK.",
+        &[image],
+        std::time::Duration::from_secs(12),
+    )
+    .await
+    .is_ok_and(|answer| !answer.trim().is_empty());
+    let message = if vision_ok {
+        multimodal_message.to_owned()
+    } else {
+        "Assistant is working (this model does not support photo understanding).".to_owned()
+    };
+    Ok(Json(IntegrationTestView { ok: true, message }))
+}
+
 pub(super) async fn test_integration(
     headers: HeaderMap,
     State(state): State<HttpState>,
@@ -533,16 +625,7 @@ pub(super) async fn test_integration(
     let test: std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>> = match request
         .target
     {
-        IntegrationTestTarget::Assistant => Box::pin(async move {
-            let image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".to_owned();
-            crate::assistant::vision::complete(
-                "This is a connection test. Reply with OK.",
-                &[image],
-                crate::assistant::vision::BACKGROUND_LIMIT,
-            )
-            .await
-            .is_ok_and(|answer| !answer.trim().is_empty())
-        }),
+        IntegrationTestTarget::Assistant => return assistant_integration_test(message).await,
         IntegrationTestTarget::Searxng => {
             Box::pin(async { crate::backends::search::probe_searxng().await.is_ok() })
         }
@@ -644,4 +727,25 @@ pub(super) async fn logout_codex(headers: HeaderMap) -> Result<Json<serde_json::
                 "Codex could not be disconnected.",
             )
         })
+}
+
+#[cfg(test)]
+mod assistant_test_feedback_tests {
+    use super::assistant_test_error_message;
+    use crate::assistant::llm::LlmError;
+
+    #[test]
+    fn assistant_test_errors_give_actionable_diagnostics() {
+        assert!(assistant_test_error_message(&LlmError::Status(401)).contains("API key"));
+        assert!(assistant_test_error_message(&LlmError::Status(403)).contains("API key"));
+        assert!(assistant_test_error_message(&LlmError::Status(404)).contains("base URL"));
+        assert!(assistant_test_error_message(&LlmError::Status(400)).contains("HTTP 400"));
+        assert!(assistant_test_error_message(&LlmError::Status(429)).contains("429"));
+        assert!(assistant_test_error_message(&LlmError::Status(503)).contains("5xx"));
+        assert!(
+            assistant_test_error_message(&LlmError::Transport("refused".to_owned()))
+                .contains("reach")
+        );
+        assert!(assistant_test_error_message(&LlmError::Malformed).contains("unexpected response"));
+    }
 }

@@ -1013,6 +1013,9 @@ pub(crate) fn explicit_music_transport_action(utterance: &str) -> Option<&'stati
             "could you ",
             "would you ",
             "will you ",
+            "hey ",
+            "ok ",
+            "okay ",
         ] {
             command = command.strip_prefix(prefix).unwrap_or(command);
         }
@@ -1208,15 +1211,45 @@ pub(crate) fn explicit_playback_request(utterance: &str) -> bool {
     let Some(intent) = normalized_intent(utterance) else {
         return false;
     };
-    intent == "play"
-        || intent.starts_with("play ")
-        || intent.starts_with("please play ")
-        || intent.starts_with("put on ")
-        || intent.starts_with("listen to ")
+    let mut command = intent.as_str();
+    loop {
+        let before = command;
+        for prefix in [
+            "please ",
+            "can you ",
+            "could you ",
+            "would you ",
+            "will you ",
+            "hey ",
+            "ok ",
+            "okay ",
+            "i want to ",
+            "i wanna ",
+            "i d like to ",
+            "id like to ",
+            "let s ",
+            "lets ",
+        ] {
+            command = command.strip_prefix(prefix).unwrap_or(command);
+        }
+        if command == before {
+            break;
+        }
+    }
+    command == "play"
+        || command.starts_with("play ")
+        || command.starts_with("put on ")
+        || command.starts_with("throw on ")
+        || command.starts_with("listen to ")
+        || command.starts_with("start playing ")
         || intent.contains(" and play ")
         || intent.contains(" then play ")
+        || intent.contains(" and put on ")
+        || intent.contains(" then put on ")
         || intent.ends_with(" and play it")
         || intent.ends_with(" then play it")
+        || intent.ends_with(" and put it on")
+        || intent.ends_with(" then put it on")
 }
 
 pub(super) fn is_music_research_tool(name: &str) -> bool {
@@ -1284,7 +1317,7 @@ fn names_ranked_music(words: &[&str], albums: bool) -> bool {
     words.iter().any(|word| {
         matches!(
             *word,
-            "song" | "songs" | "track" | "tracks" | "single" | "hit" | "hits"
+            "song" | "songs" | "track" | "tracks" | "single" | "singles" | "hit" | "hits"
         ) || (albums && matches!(*word, "album" | "albums"))
     }) && words.iter().any(|word| {
         matches!(
@@ -1300,10 +1333,119 @@ fn names_ranked_music(words: &[&str], albums: bool) -> bool {
                 | "controversial"
                 | "underrated"
                 | "influential"
+                | "newest"
+                | "latest"
+                | "trending"
+                | "hottest"
+                | "iconic"
+                | "signature"
         )
     })
 }
 
 pub(crate) fn retire_music_research_tools(tools: &mut Vec<ToolDef>) {
     tools.retain(|tool| !is_music_research_tool(&tool.name));
+}
+
+#[cfg(test)]
+mod playback_intent_tests {
+    use super::{
+        explicit_music_transport_action, explicit_playback_request, ranked_playback_request,
+    };
+
+    #[test]
+    fn polite_and_natural_playback_requests_are_recognized() {
+        for utterance in [
+            "Play One Dance by Drake.",
+            "Please play jazz.",
+            "Can you play Dr. Dre's most popular song?",
+            "Could you play One Dance by Drake?",
+            "Would you play my workout playlist?",
+            "Hey, play Coldplay.",
+            "OK, put on some jazz.",
+            "Can you put on the most popular song by The Weeknd?",
+            "Throw on some Radiohead.",
+            "Could you throw on some chill music?",
+            "Start playing some jazz.",
+            "I want to listen to Coldplay.",
+            "I'd like to play some music.",
+            "Let's listen to Radiohead.",
+            "Look up Drake's newest song and put it on.",
+        ] {
+            assert!(
+                explicit_playback_request(utterance),
+                "expected playback request: {utterance:?}"
+            );
+        }
+
+        for utterance in [
+            "What is Dr. Dre's most popular song?",
+            "What happens if I say 'pause the music'?",
+            "Tell me about a play by Shakespeare.",
+            "Can you turn on Wi-Fi?",
+            "Turn on Bluetooth.",
+            "Did I play music yesterday?",
+            "Who plays guitar in Queen?",
+        ] {
+            assert!(
+                !explicit_playback_request(utterance),
+                "must not match playback request: {utterance:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ranked_playback_covers_polite_and_latest_releases() {
+        for utterance in [
+            "Play Dr. Dre's most popular song.",
+            "Can you play Dr. Dre's most popular song?",
+            "Can you put on the most popular song by The Weeknd?",
+            "Play Drake's newest song.",
+            "Play Taylor Swift's latest single.",
+            "Could you play the trending track by Sabrina Carpenter?",
+            "Play Queen's most iconic song.",
+            "Play the hottest song right now.",
+        ] {
+            assert!(
+                ranked_playback_request(utterance),
+                "expected ranked playback request: {utterance:?}"
+            );
+        }
+
+        for utterance in [
+            "Play One Dance by Drake.",
+            "Could you play my workout playlist?",
+            "What is Taylor Swift's latest song?",
+            "Play some chill music.",
+        ] {
+            assert!(
+                !ranked_playback_request(utterance),
+                "must not match ranked playback request: {utterance:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn polite_music_transport_handles_spoken_openers() {
+        assert_eq!(
+            explicit_music_transport_action("Hey, pause the music."),
+            Some("PauseMusic")
+        );
+        assert_eq!(
+            explicit_music_transport_action("Can you skip this song?"),
+            Some("NextTrack")
+        );
+        assert_eq!(
+            explicit_music_transport_action("OK, go back a song please."),
+            Some("PreviousTrack")
+        );
+        assert_eq!(
+            explicit_music_transport_action("Could you restart this track?"),
+            Some("RestartTrack")
+        );
+        assert_eq!(
+            explicit_music_transport_action("What happens if I say 'pause the music'?"),
+            None
+        );
+    }
 }
