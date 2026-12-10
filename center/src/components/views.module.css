@@ -33,6 +33,7 @@
 .noteTileLinkWrap {
   display: block;
   break-inside: avoid;
+  border-radius: var(--luma-radius-surface);
 }
 
 .noteTile {
@@ -44,11 +45,13 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: transform var(--transition-duration) ease-out;
+  transition: transform var(--transition-duration) ease-out,
+    box-shadow var(--transition-duration) ease-out;
 }
 
 .noteTile:hover {
   transform: translateY(-2px);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
 }
 
 /* a note the backend returned sealed, readable as "locked", not as blank */
@@ -58,30 +61,37 @@
   box-shadow: var(--outline-shadow);
 }
 
+.noteTileSealed:hover {
+  box-shadow: var(--focused-outline-shadow);
+}
+
 .noteTileSealed .noteTitle {
   color: var(--luma-colors-white);
 }
 
 .noteTitle {
-  font-size: 18px;
+  margin: 0;
+  font-size: 17px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .noteText {
-  font-size: 15px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 400;
-  line-height: 1.35;
-  opacity: 0.78;
+  line-height: 1.45;
+  opacity: 0.82;
   overflow-wrap: anywhere;
 }
 
 .noteDate {
   margin-top: auto;
-  font-size: 11px;
-  font-weight: 500;
-  opacity: 0.55;
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.56;
+  font-variant-numeric: tabular-nums;
 }
 
 /* note detail / editor surface */
@@ -160,7 +170,7 @@
 .myDataOverviewCenteringContainer {
   display: flex;
   justify-content: center;
-  padding-top: 8px;
+  padding-top: 4px;
 }
 
 .myDataOverviewGridContainer {
@@ -168,7 +178,12 @@
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: var(--gap-size);
   width: 100%;
-  max-width: 1180px;
+  max-width: 1280px;
+}
+
+.overviewTileLink {
+  display: block;
+  border-radius: var(--luma-radius-surface);
 }
 
 .overviewTile {
@@ -177,16 +192,22 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 28px;
-  min-height: 210px;
-  padding: 24px;
+  min-height: 204px;
+  padding: 22px;
   border-radius: var(--luma-radius-surface);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
-  transition: background-color var(--transition-duration) ease-out;
+  transition:
+    transform var(--transition-duration) ease-out,
+    box-shadow var(--transition-duration) ease-out,
+    background-color var(--transition-duration) ease-out;
 }
 
+.overviewTileLink:hover .overviewTile,
 .overviewTile:hover {
-  background: var(--luma-colors-lunar-grey-dark-200);
+  transform: translateY(-2px);
+  box-shadow: var(--focused-outline-shadow);
+  background: color-mix(in srgb, var(--luma-colors-penumbra-base) 94%, var(--luma-colors-white));
 }
 
 .overviewTileHead {
@@ -198,9 +219,10 @@
 
 .overviewTileName {
   grid-area: name;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 500;
-  line-height: 1.15;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
   color: var(--luma-colors-white);
   /* A long domain name wraps inside the tile rather than widening the row. */
   min-width: 0;
@@ -221,7 +243,7 @@
     "name  name"
     "today total";
   justify-content: start;
-  column-gap: 40px;
+  column-gap: 36px;
   row-gap: 14px;
 }
 
@@ -236,23 +258,33 @@
 .overviewStatLabel {
   font-size: 11px;
   font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--luma-colors-crater-base);
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .overviewStatValue {
-  font-size: 30px;
+  margin: 0;
+  font-size: 28px;
   font-weight: 500;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- My Data detail rows ---------- */
 .myDataRows {
   display: flex;
   flex-direction: column;
-  max-width: 1180px;
+  max-width: 960px;
   margin: 0 auto;
   padding-top: 4px;
+}
+
+.moreRow {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
 }
 
 .myDataRow {
@@ -347,11 +379,12 @@
 
 .contentDate {
   flex: none;
-  width: 190px;
+  width: 170px;
   text-align: right;
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 400;
   color: var(--luma-colors-crater-base);
+  font-variant-numeric: tabular-nums;
 }
 
 .buttons {
@@ -437,10 +470,10 @@
 
 .detailTitle {
   margin: 0;
-  font-size: clamp(28px, 3vw, 34px);
+  font-size: var(--luma-title-page);
   font-weight: 700;
   letter-spacing: -0.025em;
-  line-height: 1.1;
+  line-height: 1.12;
   text-align: center;
 }
 

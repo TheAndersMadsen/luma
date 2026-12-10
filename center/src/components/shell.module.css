@@ -70,10 +70,10 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px;
-  border-radius: 100px;
+  padding: 5px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-penumbra-base);
-  box-shadow: var(--outline-shadow);
+  box-shadow: var(--outline-shadow), var(--menu-drop-shadow);
 }
 
 .tabList {
@@ -85,9 +85,9 @@
 .tabLink {
   display: inline-flex;
   align-items: center;
-  padding: 10px 20px;
-  border-radius: 100px;
-  font-size: 16px;
+  padding: 9px 18px;
+  border-radius: var(--luma-radius-pill);
+  font-size: 15px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -102,6 +102,7 @@
 
 .tabLinkSelected {
   color: var(--luma-colors-white);
+  background: var(--luma-colors-button-background-dark-secondary-base);
 }
 
 /* Mobile activator */
@@ -110,10 +111,10 @@
   align-items: center;
   gap: 8px;
   padding: 10px 18px;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-penumbra-base);
-  box-shadow: var(--outline-shadow);
-  font-size: 16px;
+  box-shadow: var(--outline-shadow), var(--menu-drop-shadow);
+  font-size: 15px;
   font-weight: 500;
   color: var(--luma-colors-white);
   min-height: 44px;
@@ -166,6 +167,7 @@
 
 .mobileNavItemActive {
   color: var(--luma-colors-white);
+  background: var(--luma-colors-button-background-dark-secondary-base);
 }
 
 @media (max-width: 1071px) {

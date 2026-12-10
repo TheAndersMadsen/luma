@@ -7,14 +7,14 @@
   justify-content: center;
   max-width: 1080px;
   margin: 0 auto;
-  padding: 16px 24px calc(128px + env(safe-area-inset-bottom));
+  padding: 8px 24px 32px;
 }
 
 .sysLayoutSidebar {
   position: sticky;
-  top: calc(var(--toolbarHeight) + 20px);
+  top: calc(var(--toolbarHeight) + 12px);
   align-self: start;
-  max-height: calc(100dvh - var(--toolbarHeight) - 88px - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - var(--toolbarHeight) - 68px - env(safe-area-inset-bottom));
   overflow-y: auto;
   padding-right: 4px;
   color-scheme: dark;
@@ -61,10 +61,11 @@
 
 .settingsWelcome .settingsSearch {
   width: min(100%, 320px);
-  min-height: 42px;
-  padding: 0 14px;
+  min-height: 44px;
+  padding: 0 16px;
   margin: 0;
   flex: none;
+  font-size: 14px;
 }
 
 .searchShortcutHint {
@@ -201,9 +202,9 @@
 .settingsCategory, .advancedSettings { min-width: 0; border: 0; border-radius: var(--luma-radius-surface); background: var(--luma-colors-penumbra-base); box-shadow: var(--outline-shadow); overflow: hidden; display: flex; flex-direction: column; }
 .categoryIntro { padding: 16px 20px 12px; border-bottom: 1px solid var(--luma-divider); }
 .categoryIntro h2 { margin: 0 0 2px; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; }
-.categoryIntro p { margin: 0; color: var(--luma-text-muted); font-size: 13px; line-height: 1.4; }
+.categoryIntro p { margin: 0; color: var(--luma-text-muted); font-size: 13px; font-weight: 400; line-height: 1.4; }
 .settingsCategory .additionRowTitle, .advancedSettings .additionRowTitle { font-size: 14px; }
-.settingsCategory .additionRowDesc, .advancedSettings .additionRowDesc { font-size: 12.5px; font-weight: 400; line-height: 1.4; }
+.settingsCategory .additionRowDesc, .advancedSettings .additionRowDesc { font-size: 13px; font-weight: 400; line-height: 1.4; }
 .settingsCategory .settingsIndexRow { min-height: 60px; padding: 12px 20px; gap: 16px; }
 .settingsIndexAction {
   flex: none;
@@ -227,7 +228,7 @@
 .advancedSettings > summary::-webkit-details-marker { display: none; }
 .advancedSettings > summary > span:first-child { display: grid; gap: 2px; }
 .advancedSettings strong { font-size: 15px; font-weight: 500; }
-.advancedSettings small { color: var(--luma-text-muted); font-size: 12.5px; line-height: 1.4; }
+.advancedSettings small { color: var(--luma-text-muted); font-size: 13px; font-weight: 400; line-height: 1.4; }
 .disclosureMark { font-size: 22px; font-weight: 300; color: var(--luma-text-muted); transition: transform 150ms; }
 .advancedSettings[open] .disclosureMark { transform: rotate(45deg); }
 .advancedSettings[open] > summary { border-bottom: 1px solid var(--luma-divider); }
@@ -238,7 +239,7 @@
 .navTop {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .navHome {
@@ -246,7 +247,7 @@
   align-items: center;
   gap: 6px;
   color: var(--luma-text-muted);
-  padding: 6px 12px;
+  padding: 5px 12px;
   border-radius: var(--luma-radius-control);
   font-size: 13px;
   font-weight: 500;
@@ -258,18 +259,13 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
-.navHome:focus-visible {
-  outline: 2px solid var(--luma-colors-beam-base);
-  outline-offset: 2px;
-}
-
 .navSearch {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 12px;
-  border-radius: var(--luma-radius-control);
+  border-radius: var(--luma-radius-pill);
   color: var(--luma-text-muted);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
@@ -334,17 +330,23 @@
 /* layout_settingsPageHeader, the pane's own header: back control + pane title. */
 .settingsPageHeader {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
-  padding: 4px 0 24px;
+  padding: 4px 0 22px;
 }
 
 .settingsPageHeaderOverview {
-  padding: 4px 0 12px;
+  align-items: center;
+  padding: 4px 0 14px;
 }
 
 .settingsPageHeaderLeftButton {
   flex: none;
+  margin-top: 2px;
+}
+
+.settingsPageHeaderOverview .settingsPageHeaderLeftButton {
+  margin-top: 0;
 }
 
 .settingsPageHeaderTitleGroup {
@@ -385,10 +387,10 @@
 
 .settingsPageHeaderTitle {
   margin: 0;
-  font-size: 30px;
+  font-size: var(--luma-title-page);
   font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
 }
 
 .scopeBadge,
@@ -396,23 +398,23 @@
   display: inline-flex;
   align-items: center;
   flex: none;
-  border-radius: 999px;
+  border-radius: var(--luma-radius-pill);
   font-weight: 500;
   letter-spacing: 0.02em;
   line-height: 1;
   color: var(--luma-text-muted);
   background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  box-shadow: var(--outline-shadow);
 }
 
 .scopeBadge {
   padding: 3px 7px;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .scopeBadgeHeader {
   padding: 5px 10px;
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .additionRowTitleRow {
@@ -469,8 +471,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 12px;
-  min-height: 34px;
+  padding: 5px 12px;
+  min-height: 32px;
   border-radius: var(--luma-radius-control);
   color: var(--luma-colors-crater-base);
   transition:
@@ -536,18 +538,20 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 20px 24px;
+  padding: 18px var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
 .sectionTitle {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--luma-title-section);
   font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
 }
 
 .sectionAction {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--luma-colors-beam-base);
 }
@@ -558,7 +562,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 24px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -627,7 +631,8 @@
 }
 
 .muted {
-  font-size: 16px;
+  margin: 0;
+  font-size: 15px;
   font-weight: 400;
   color: var(--luma-text-muted);
   /* Same as .description: this class also carries real contact emails and
@@ -650,7 +655,8 @@
  * verbatim rather than hiding in a title attribute.
  */
 .absent {
-  font-size: 15px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 400;
   line-height: 1.45;
   color: var(--luma-text-muted);
@@ -662,7 +668,7 @@
  * (Whole-section loading uses <SectionSkeleton>, which draws its own surface.)
  */
 .stateRow {
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
 }
 
 /* The action that resolves an empty state, where one exists (e.g. clear a filter). */
@@ -708,7 +714,7 @@
   align-items: center;
   flex: none;
   padding: 2px 8px;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: rgba(255, 255, 255, 0.06);
   font-size: 11px;
   font-weight: 500;
@@ -726,6 +732,7 @@
 }
 
 .additionNote {
+  margin: 0;
   font-size: 14px;
   font-weight: 400;
   line-height: 1.45;
@@ -739,7 +746,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -777,13 +784,14 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 48px;
+  min-height: 44px;
   margin-bottom: var(--gap-size);
-  padding: 0 18px;
-  border-radius: 999px;
+  padding: 0 16px;
+  border-radius: var(--luma-radius-pill);
   color: var(--luma-text-muted);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
+  font-size: 14px;
   transition: box-shadow var(--transition-duration) ease-out;
 }
 
@@ -903,17 +911,14 @@
     align-items: flex-start;
   }
   .sysLayout {
-    padding: 18px 16px calc(112px + env(safe-area-inset-bottom));
+    padding: 8px 16px 24px;
   }
   .settingsPageHeader {
-    padding-bottom: 20px;
-  }
-  .settingsPageHeaderTitle {
-    font-size: 26px;
+    padding-bottom: 18px;
   }
   .settingsIndexRow {
     gap: 16px;
-    padding: 16px 18px;
+    padding: 14px 16px;
   }
 }
 

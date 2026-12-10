@@ -14,10 +14,10 @@
 
 .title {
   margin: 0;
-  font-size: 30px;
+  font-size: var(--luma-title-page);
   font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
   color: var(--luma-colors-white);
 }
 
@@ -47,7 +47,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--luma-spacing-base-2);
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -95,7 +95,7 @@
 }
 
 .empty {
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   font-size: 15px;
   color: var(--luma-text-muted);
 }

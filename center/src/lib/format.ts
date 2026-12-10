@@ -3,12 +3,12 @@
  */
 
 /**
- * "10:57 PM • Feb 11, 2025", the timestamp format used across My Data.
+ * "10:57 PM · Feb 11, 2025", the timestamp format used across Center.
  *
  * An event whose `creation_time` the backend never set arrives here as "", and
  * saying so is the point: the server used to substitute the current time for a
  * missing timestamp, so a record of unknown age was dated today on the wearer's
- * own privacy surface. "Invalid Date • Invalid Date" is not an improvement, so
+ * own privacy surface. "Invalid Date · Invalid Date" is not an improvement, so
  * the absent case gets a sentence of its own.
  */
 export function formatTimestamp(iso: string): string {
@@ -18,7 +18,7 @@ export function formatTimestamp(iso: string): string {
     .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
     .replace(/ /g, " ");
   const date = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  return `${time} • ${date}`;
+  return `${time} · ${date}`;
 }
 
 /**

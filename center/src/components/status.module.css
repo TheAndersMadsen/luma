@@ -21,7 +21,7 @@
   max-width: 100%;
   padding: 5px 11px;
   border: 1px solid var(--luma-colors-iron-base);
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: transparent;
   font-family: var(--luma-font-sans);
   font-size: 12px;
@@ -101,7 +101,7 @@
   max-width: 100%;
   padding: 2px 8px;
   border: 0;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: rgba(255, 255, 255, 0.06);
   font-family: var(--luma-font-sans);
   font-size: 11px;
@@ -295,7 +295,7 @@
   display: block;
   width: 46px;
   height: 28px;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-lunar-grey-dark-200);
   transition: background-color var(--transition-duration) ease-out;
 }

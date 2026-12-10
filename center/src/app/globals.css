@@ -77,8 +77,8 @@
   --luma-spacing-base-8: 64px;
 
   /* effects */
-  --outline-shadow: inset 0 0 0 1px hsla(0, 0%, 100%, 0.04);
-  --focused-outline-shadow: inset 0 0 0 1px hsla(0, 0%, 100%, 0.12);
+  --outline-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --focused-outline-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
   --menu-drop-shadow: 0 4px 32px 0 rgba(0, 0, 0, 0.4);
   --transition-duration: 200ms;
 
@@ -115,6 +115,12 @@
   --luma-radius-surface: 16px;
   --luma-radius-raised: 20px;
   --luma-radius-control: 12px;
+  --luma-radius-pill: 999px;
+
+  --luma-title-page: clamp(26px, 2.5vw, 32px);
+  --luma-title-section: 18px;
+  --luma-panel-pad-x: 24px;
+  --luma-row-pad-y: 16px;
 
   --luma-divider: rgba(255, 255, 255, 0.06);
 
@@ -130,6 +136,13 @@
   --transition-duration: var(--luma-motion-feedback);
   --luma-motion-fast: 140ms;
   --luma-motion-standard: var(--luma-motion-feedback);
+}
+
+@media (max-width: 640px) {
+  :root {
+    --luma-panel-pad-x: 16px;
+    --luma-row-pad-y: 14px;
+  }
 }
 
 @media (min-width: 1072px) {
@@ -224,5 +237,5 @@ button {
 
 :focus-visible {
   outline: 2px solid var(--luma-colors-beam-base);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }

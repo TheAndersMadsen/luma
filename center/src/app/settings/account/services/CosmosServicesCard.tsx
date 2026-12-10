@@ -1563,15 +1563,17 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
                 <strong>Custom instructions</strong>
                 <small>Optional. How you like answers, such as &ldquo;Use metric units&rdquo; or &ldquo;Keep answers short.&rdquo; They apply to every profile and can&rsquo;t change what the assistant is allowed to do. Saved with Save changes.</small>
               </label>
-              <textarea
-                id="assistant-instructions"
-                className={styles.integrationInput}
-                rows={3}
-                maxLength={MAX_INSTRUCTIONS_CHARACTERS}
-                value={draft.instructions}
-                onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
-              />
-              <small>{draft.instructions.length} / {MAX_INSTRUCTIONS_CHARACTERS}</small>
+              <div className={styles.fieldControl}>
+                <textarea
+                  id="assistant-instructions"
+                  className={styles.integrationInput}
+                  rows={3}
+                  maxLength={MAX_INSTRUCTIONS_CHARACTERS}
+                  value={draft.instructions}
+                  onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
+                />
+                <small>{draft.instructions.length} / {MAX_INSTRUCTIONS_CHARACTERS}</small>
+              </div>
             </div>
             <div className={styles.integrationTestActions}>
               {testControl(
@@ -1616,7 +1618,9 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
           <details className={styles.integrationGroup}>
             <summary className={styles.integrationIntro}>
               <span><strong>Search &amp; maps</strong><small>Find answers, places and weather.</small></span>
-              <StatusChip tone={view.search.configured || view.maps.configured ? "live" : "off"} label={view.search.configured || view.maps.configured ? "Configured" : "Optional"} />
+              <span className={styles.integrationIntroActions}>
+                <StatusChip tone={view.search.configured || view.maps.configured ? "live" : "off"} label={view.search.configured || view.maps.configured ? "Configured" : "Optional"} />
+              </span>
             </summary>
             <div className={styles.integrationField}>
               <label htmlFor="searxng-url"><strong>SearXNG URL</strong><small>Recommended self-hosted web search.</small></label>

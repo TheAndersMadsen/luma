@@ -7,19 +7,19 @@
 .talk {
   max-width: 720px;
   margin: 0 auto;
-  padding: 24px 16px 120px;
+  padding: 16px 16px 24px;
   display: flex;
   flex-direction: column;
-  min-height: calc(100svh - 120px);
+  min-height: calc(100dvh - var(--toolbarHeight) - 104px);
 }
 
 .head { text-align: center; padding: 8px 0 20px; }
 .head h1 {
   margin: 0;
-  font-size: clamp(28px, 3vw, 34px);
+  font-size: var(--luma-title-page);
   font-weight: 700;
   letter-spacing: -0.025em;
-  line-height: 1.1;
+  line-height: 1.12;
   color: var(--luma-colors-solar-base);
 }
 .head p {

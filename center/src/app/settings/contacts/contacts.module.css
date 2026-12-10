@@ -56,7 +56,7 @@
   min-width: 0;
   margin: 0;
   border: 0;
-  padding: 22px 24px;
+  padding: 20px var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
   background: var(--luma-colors-penumbra-200);
 }

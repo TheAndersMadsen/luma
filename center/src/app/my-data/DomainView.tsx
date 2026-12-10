@@ -213,14 +213,16 @@ export function DomainView<K extends Domain>({
             </p>
             {found.map(renderRow)}
             {matches.hasNextPage ? (
-              <button
-                type="button"
-                className={buttons.secondaryButton}
-                disabled={matches.isFetchingNextPage}
-                onClick={() => void matches.fetchNextPage()}
-              >
-                {matches.isFetchingNextPage ? "Loading…" : "Show more"}
-              </button>
+              <div className={styles.moreRow}>
+                <button
+                  type="button"
+                  className={buttons.secondaryButton}
+                  disabled={matches.isFetchingNextPage}
+                  onClick={() => void matches.fetchNextPage()}
+                >
+                  {matches.isFetchingNextPage ? "Loading…" : "Show more"}
+                </button>
+              </div>
             ) : null}
           </>
         )}
@@ -282,14 +284,16 @@ export function DomainView<K extends Domain>({
       {searchField}
       {rows.map(renderRow)}
       {hasNextPage ? (
-        <button
-          type="button"
-          className={buttons.secondaryButton}
-          disabled={isFetchingNextPage}
-          onClick={() => void fetchNextPage()}
-        >
-          {isFetchingNextPage ? "Loading…" : "Show older"}
-        </button>
+        <div className={styles.moreRow}>
+          <button
+            type="button"
+            className={buttons.secondaryButton}
+            disabled={isFetchingNextPage}
+            onClick={() => void fetchNextPage()}
+          >
+            {isFetchingNextPage ? "Loading…" : "Show older"}
+          </button>
+        </div>
       ) : null}
     </DetailView>
   );

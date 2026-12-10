@@ -7,12 +7,12 @@ import { CaptureThumbnail, frameState } from "@/components/CaptureThumbnail";
 import { MemoriesTimeline } from "@/components/MemoriesTimeline";
 import { MusicArtwork } from "@/components/MusicArtwork";
 import { MusicProviderIcon } from "@/components/MusicProviderIcon";
+import { Page, PageHeader } from "@/components/Page";
 import { Shell } from "@/components/Shell";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/States";
 import { SessionExpiredClause, StatusMessage } from "@/components/Status";
 import styles from "@/components/memories.module.css";
-import viewStyles from "@/components/views.module.css";
-import { AiMicIcon, HealthIcon, PhoneIcon, PlusIcon } from "@/icons";
+import { AiMicIcon, HealthIcon, PhoneIcon } from "@/icons";
 import {
   parseDashboardFilter,
   parseDashboardViewMode,
@@ -27,6 +27,7 @@ import {
   DASHBOARD_SECTION_LINKS,
   formatPartNameList,
   partsInState,
+  selectFrontpageSlots,
 } from "@/lib/dashboardModel";
 import { albumTint, callDisplayName, formatTimestamp, isSealedEvent } from "@/lib/format";
 import { musicPresentation, musicProviderLabel } from "@/lib/musicActivityPresentation";
@@ -38,6 +39,8 @@ import { useDashboard, type DashboardQueryData } from "@/lib/queries";
  * OFF so it no longer shows to everyone. Enable with NEXT_PUBLIC_FEATURE_HEALTH=1.
  */
 const HEALTH_PAGE_ENABLED = process.env.NEXT_PUBLIC_FEATURE_HEALTH === "1";
+
+const MEMORIES_DESCRIPTION = "Recent photos, notes, music, and answers from your Ai Pin.";
 
 function MemoriesEmptyIcon({ size = 56 }: { size?: number }) {
   return (
@@ -108,12 +111,10 @@ export function DashboardView({
   if (isLoading && !data) {
     return (
       <Shell>
-        <div className={viewStyles.pageContainer}>
-          <div className={styles.dashboardShell}>
-            <h1 className={styles.pageTitle}>Memories</h1>
-            <CardsSkeleton variant="dashboard" count={8} />
-          </div>
-        </div>
+        <Page width="content">
+          <PageHeader title="Memories" description={MEMORIES_DESCRIPTION} />
+          <CardsSkeleton variant="dashboard" count={8} />
+        </Page>
       </Shell>
     );
   }
@@ -121,22 +122,20 @@ export function DashboardView({
   if (isError || !data) {
     return (
       <Shell>
-        <div className={viewStyles.pageContainer}>
-          <div className={styles.dashboardShell}>
-            <h1 className={styles.pageTitle}>Memories</h1>
-            <ErrorState
-              title="Couldn't load your memories"
-              detail={error instanceof Error ? error.message : undefined}
-              onRetry={() => void refetch()}
-            />
-          </div>
-        </div>
+        <Page width="content">
+          <PageHeader title="Memories" description={MEMORIES_DESCRIPTION} />
+          <ErrorState
+            title="Couldn't load your memories"
+            detail={error instanceof Error ? error.message : undefined}
+            onRetry={() => void refetch()}
+          />
+        </Page>
       </Shell>
     );
   }
 
   const content = data.data;
-  const { photos, aiSessions, playTrackEvents, notes, phoneCalls, health } = content;
+  const { health } = content;
   const degradedParts = partsInState(content.provenance, "degraded");
   const absentParts = partsInState(content.provenance, "absent");
   const counts = countDashboardItems(content);
@@ -147,64 +146,50 @@ export function DashboardView({
   );
   const showFilterBar = visibleFilters.length > 2 || isFiltered;
 
-  const hasPhotos = photos.length > 0;
-  const photoSlots = filter === "captures" ? photos : filter === "all" ? photos.slice(0, 1) : [];
-  const aiSessionsData =
-    filter === "aiMic"
-      ? aiSessions
-      : filter === "all"
-        ? aiSessions.slice(0, hasPhotos ? 1 : 2)
-        : [];
-  const musicSlots =
-    filter === "music"
-      ? playTrackEvents
-      : filter === "all"
-        ? playTrackEvents.slice(0, hasPhotos ? 2 : 4)
-        : [];
+  const {
+    photos: photoSlots,
+    aiSessions: aiSessionsData,
+    notes: noteSlots,
+    playTrackEvents: musicSlots,
+    phoneCalls: callSlots,
+  } = selectFrontpageSlots(content, filter);
   const presentedMusicSlots = musicSlots.map(musicPresentation);
-  const noteSlots = filter === "notes" ? notes : filter === "all" ? notes.slice(0, 3) : [];
-  const callSlots =
-    filter === "calls" ? phoneCalls : filter === "all" ? phoneCalls.slice(0, 1) : [];
   const healthData = HEALTH_PAGE_ENABLED && filter === "all" ? (health[0] ?? null) : null;
 
   const isDashboardEmpty = counts.all === 0 && !healthData;
   const isFilteredEmpty = !isDashboardEmpty && isFiltered && counts[filter] === 0;
 
+  const viewToggle = !isDashboardEmpty ? (
+    <div className={styles.viewControls} role="group" aria-label="Memories view">
+      <button
+        type="button"
+        aria-pressed={view === "grid"}
+        onClick={() => navigateDashboard("grid", filter)}
+      >
+        <GridViewIcon />
+        <span>Grid</span>
+      </button>
+      <button
+        type="button"
+        aria-pressed={view === "timeline"}
+        onClick={() => navigateDashboard("timeline", filter)}
+      >
+        <TimelineViewIcon />
+        <span>Timeline</span>
+      </button>
+    </div>
+  ) : null;
+
   return (
     <Shell>
-      <div className={viewStyles.pageContainer}>
-        <div className={styles.dashboardShell}>
-          <header className={styles.dashboardHeader}>
-            <h1 className={styles.pageTitle}>Memories</h1>
+      <Page width="content">
+        <PageHeader
+          title="Memories"
+          description={MEMORIES_DESCRIPTION}
+          actions={viewToggle}
+        />
 
-            {!isDashboardEmpty ? (
-              <div className={styles.headerActions}>
-                <div className={styles.viewControls} role="group" aria-label="Memories view">
-                  <button
-                    type="button"
-                    aria-pressed={view === "grid"}
-                    onClick={() => navigateDashboard("grid", filter)}
-                  >
-                    <GridViewIcon />
-                    <span>Grid</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={view === "timeline"}
-                    onClick={() => navigateDashboard("timeline", filter)}
-                  >
-                    <TimelineViewIcon />
-                    <span>Timeline</span>
-                  </button>
-                </div>
-                <Link href="/notes/new" className={styles.quickAction}>
-                  <PlusIcon size={14} />
-                  <span>New note</span>
-                </Link>
-              </div>
-            ) : null}
-          </header>
-
+        <div className={styles.dashboardBody}>
           {data.reauthenticate ? (
             <StatusMessage tone="warning">
               Couldn&rsquo;t refresh your memories.
@@ -389,7 +374,7 @@ export function DashboardView({
                             </span>
                           </div>
                           <span className={styles.serviceTag}>
-                            {formatTimestamp(track.userCreatedAt)} • {musicProviderLabel(provider)}
+                            {formatTimestamp(track.userCreatedAt)} · {musicProviderLabel(provider)}
                           </span>
                         </Link>
                       );
@@ -436,7 +421,7 @@ export function DashboardView({
             </>
           )}
         </div>
-      </div>
+      </Page>
     </Shell>
   );
 }
