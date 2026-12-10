@@ -3,7 +3,7 @@
   margin: 0 auto;
   padding: calc(24px + env(safe-area-inset-top))
     calc(24px + env(safe-area-inset-right))
-    calc(120px + env(safe-area-inset-bottom))
+    32px
     calc(24px + env(safe-area-inset-left));
 }
 
@@ -12,25 +12,21 @@
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
   gap: 16px;
-  padding-bottom: 28px;
+  padding-bottom: 24px;
 }
 
 .header h1 {
   margin: 0;
-  font-size: 30px;
+  font-size: var(--luma-title-page);
   font-weight: 700;
   letter-spacing: -0.025em;
-  line-height: 1.1;
+  line-height: 1.12;
   text-align: center;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   .layout {
     padding-left: calc(16px + env(safe-area-inset-left));
     padding-right: calc(16px + env(safe-area-inset-right));
-  }
-
-  .header h1 {
-    font-size: 26px;
   }
 }

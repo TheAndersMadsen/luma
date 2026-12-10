@@ -4,17 +4,20 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 44px;
   height: 44px;
   border-radius: 50%;
   background: var(--luma-colors-penumbra-base);
   color: var(--luma-colors-white);
   box-shadow: var(--outline-shadow);
-  transition: background-color var(--transition-duration) ease-out;
+  transition: background-color var(--transition-duration) ease-out,
+    box-shadow var(--transition-duration) ease-out;
 }
 
 .circularButton:hover:not(:disabled) {
   background: var(--luma-colors-button-background-dark-secondary-hover);
+  box-shadow: var(--focused-outline-shadow);
 }
 
 .circularButton:disabled {

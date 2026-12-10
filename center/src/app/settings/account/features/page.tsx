@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import settings from "../../settings.module.css";
 import styles from "./features.module.css";
 import { EmptyState, SectionSkeleton } from "@/components/States";
 import { StatusMessage, Switch } from "@/components/Status";
+import { SearchIcon } from "@/icons";
 import type { Feature } from "@/lib/contracts/features";
 
 /**
@@ -107,6 +108,7 @@ const WARNING_COPY: Record<string, string | null> = {
 };
 
 export default function Page() {
+  const searchId = useId();
   const [features, setFeatures] = useState<FeatureView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; reauthenticate: boolean } | null>(null);
@@ -176,14 +178,25 @@ export default function Page() {
 
   return (
     <>
-      <section className={settings.section}>
-        <div className={styles.toolbar}>
-          <label className={styles.searchLabel}>
-            <span>Find a feature</span>
-            <input className={styles.search} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search features" />
-          </label>
-        </div>
-      </section>
+      <div className={settings.settingsSearch} role="search">
+        <label className={settings.srOnly} htmlFor={searchId}>
+          Find a feature
+        </label>
+        <SearchIcon size={18} />
+        <input
+          id={searchId}
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search features"
+          autoComplete="off"
+        />
+        {search ? (
+          <button type="button" onClick={() => setSearch("")} aria-label="Clear search">
+            ×
+          </button>
+        ) : null}
+      </div>
 
       {loading ? <SectionSkeleton rows={6} /> : error ? (
         error.reauthenticate ? (
@@ -275,8 +288,9 @@ function FlagRow({ flag, busy, error, delivery, onWrite, onRevert }: {
           <Switch checked={Boolean(flag.effective)} onChange={onWrite} label={flag.effective ? "On" : "Off"} disabled={busy} />
         ) : (
           <div className={styles.scalarControl}>
-            <input value={draft} onChange={(event) => setDraft(event.target.value)} disabled={busy} aria-label={`${flag.label}${usesSeconds ? " in seconds" : " value"}`} />
+            <input className={styles.scalarInput} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={busy} aria-label={`${flag.label}${usesSeconds ? " in seconds" : " value"}`} />
             <button
+              className={styles.scalarSave}
               type="button"
               disabled={busy || !changed || !draftIsValid}
               onClick={() => onWrite(

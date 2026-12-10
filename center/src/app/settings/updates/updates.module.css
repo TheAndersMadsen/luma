@@ -6,8 +6,8 @@
 .statusRow {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 24px;
+  gap: 6px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 

@@ -1,24 +1,14 @@
 /*
  * Shared controls, classes only, no component wrapper.
  *
- * OURS, NOT RECOVERED. The faithful surfaces (Memories, Captures, Notes, My
- * Data, Settings) draw a panel with an inset `--outline-shadow` at radius 16
- * and never used a literal border. Every addition (/admin, /login, /talk, the
- * floating mic, the notes search bar) drew its own 1px border at its own
- * radius, its own hex and font-weight 600. That is the whole reason the
- * additions read as a different product bolted onto this one.
- *
- * Page modules `composes:` from here rather than importing a component, so the
+ * Page modules `composes:` from here rather than importing a component, so
  * recovered DOM shapes and their data-testids never move:
  *
  *   .myButton { composes: buttonPrimary from "../../components/controls.module.css"; }
  *
  * Focus: ONE treatment. The resting edge is `--outline-shadow`. A mouse focus
- * brightens it to the (previously unused) `--focused-outline-shadow`. A
- * keyboard focus falls through to the single global `:focus-visible` beam ring
- * in globals.css. No second ring, and none of the three invented focus colours,
- * rgba(0,255,224,0.4) / 0.45 / 0.35, which said nothing the beam ring
- * doesn't already say.
+ * brightens it to `--focused-outline-shadow`. Keyboard focus falls through to
+ * the single global `:focus-visible` beam ring in globals.css.
  */
 
 /* ------------------------------------------------------------- buttons -- */
@@ -32,11 +22,11 @@
   min-height: 44px;
   padding: 0 22px;
   border: 0;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-beam-base);
   color: var(--luma-colors-eclipse-base);
   font-family: var(--luma-font-sans);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
   line-height: 1;
   text-align: center;
@@ -52,7 +42,6 @@
   background: var(--luma-colors-button-background-dark-primary-active);
 }
 
-/* The disabled beam was defined in the recovered token set and never used. */
 .buttonPrimary:disabled {
   background: var(--luma-colors-button-background-dark-primary-disabled);
   cursor: not-allowed;
@@ -67,7 +56,7 @@
   min-height: 56px;
   padding: 0 28px;
   border: 0;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-beam-base);
   color: var(--luma-colors-eclipse-base);
   font-family: var(--luma-font-sans);
@@ -92,7 +81,7 @@
   min-height: 44px;
   padding: 0 18px;
   border: 0;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-button-background-dark-secondary-base);
   color: var(--luma-colors-white);
   font-family: var(--luma-font-sans);
@@ -112,7 +101,7 @@
   cursor: not-allowed;
 }
 
-/* Quiet, transparent with an iron hairline. The console's many small controls. */
+/* Quiet, transparent with an iron hairline. */
 .buttonQuiet {
   display: inline-flex;
   align-items: center;
@@ -122,7 +111,7 @@
   min-height: 44px;
   padding: 0 16px;
   border: 1px solid var(--luma-colors-iron-base);
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: transparent;
   color: var(--luma-colors-crater-base);
   font-family: var(--luma-font-sans);
@@ -131,12 +120,14 @@
   line-height: 1;
   cursor: pointer;
   transition: color var(--transition-duration) ease-out,
-    border-color var(--transition-duration) ease-out;
+    border-color var(--transition-duration) ease-out,
+    background-color var(--transition-duration) ease-out;
 }
 
 .buttonQuiet:hover:not(:disabled) {
   color: var(--luma-colors-white);
   border-color: var(--luma-colors-crater-grey-base);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .buttonQuiet:disabled {
@@ -144,31 +135,33 @@
   cursor: not-allowed;
 }
 
-/* Same quiet control at the density an operator table needs. */
+/* Compact quiet control for inline row actions (Test, Remove, Restore, Edit). */
 .buttonQuietSmall {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   flex: none;
-  min-height: 44px;
+  min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--luma-colors-iron-base);
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: transparent;
   color: var(--luma-colors-crater-base);
   font-family: var(--luma-font-sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
   transition: color var(--transition-duration) ease-out,
-    border-color var(--transition-duration) ease-out;
+    border-color var(--transition-duration) ease-out,
+    background-color var(--transition-duration) ease-out;
 }
 
 .buttonQuietSmall:hover:not(:disabled) {
   color: var(--luma-colors-white);
   border-color: var(--luma-colors-crater-grey-base);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .buttonQuietSmall:disabled {
@@ -176,7 +169,7 @@
   cursor: not-allowed;
 }
 
-/* Destructive, for a control that removes something. Red is Humane's own. */
+/* Destructive, for a control that removes something. */
 .buttonDanger {
   display: inline-flex;
   align-items: center;
@@ -186,7 +179,7 @@
   min-height: 44px;
   padding: 0 18px;
   border: 1px solid var(--luma-status-danger);
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: transparent;
   color: var(--luma-colors-red-50);
   font-family: var(--luma-font-sans);
@@ -214,7 +207,7 @@
 .field {
   width: 100%;
   min-height: 44px;
-  padding: 11px 14px;
+  padding: 10px 14px;
   border: 0;
   border-radius: var(--luma-radius-control);
   background: var(--luma-colors-penumbra-200);
@@ -222,7 +215,7 @@
   color: var(--luma-colors-white);
   font-family: var(--luma-font-sans);
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 400;
   transition: box-shadow var(--transition-duration) ease-out;
 }
 
@@ -230,7 +223,6 @@
   color: var(--luma-text-muted);
 }
 
-/* Mouse focus brightens the resting hairline. Keyboard focus gets the global ring. */
 .field:focus:not(:focus-visible) {
   outline: none;
   box-shadow: var(--focused-outline-shadow);
@@ -242,25 +234,24 @@
 }
 
 /*
- * The recovered VoyagerField pill, the search metrics from views.module.css
- * :325-359, now in one place. Works applied straight to an <input> (Settings →
- * Contacts) or to a wrapper holding an icon plus `.fieldSearchInput` (Captures,
- * Notes search).
+ * Shared search pill. Works applied straight to an <input> (Settings → Contacts)
+ * or to a wrapper holding an icon plus `.fieldSearchInput` (Notes search, My Data).
  */
 .fieldSearch {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 14px 20px;
+  min-height: 44px;
+  padding: 0 16px;
   border: 0;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
   color: var(--luma-colors-white);
   font-family: var(--luma-font-sans);
-  font-size: 16px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 400;
   transition: box-shadow var(--transition-duration) ease-out;
 }
 
@@ -268,12 +259,12 @@
   color: var(--luma-colors-crater-base);
 }
 
-.fieldSearch:focus:not(:focus-visible) {
+.fieldSearch:focus:not(:focus-visible),
+.fieldSearch:focus-within {
   outline: none;
   box-shadow: var(--focused-outline-shadow);
 }
 
-/* The same pill floating over the content, as Captures and Notes search do. */
 .fieldSearchFloating {
   composes: fieldSearch;
   box-shadow: var(--outline-shadow), var(--menu-drop-shadow);
@@ -288,8 +279,8 @@
   background: transparent;
   color: var(--luma-colors-white);
   font-family: var(--luma-font-sans);
-  font-size: 16px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 400;
 }
 
 .fieldSearchInput::placeholder {

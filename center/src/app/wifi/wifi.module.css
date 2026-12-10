@@ -3,15 +3,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 22px 24px;
+  padding: 18px var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
 .sectionTitle {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--luma-title-section);
   font-weight: 500;
-  line-height: 1.2;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
 }
 
 .sectionDescription {
@@ -44,7 +45,7 @@
   flex-direction: column;
   gap: 7px;
   min-width: 0;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -106,12 +107,12 @@
 .error { color: var(--luma-status-danger); font-size: 13px; font-weight: 400; }
 
 .checkboxRow {
-  min-height: 74px;
+  min-height: 70px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 16px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
   cursor: pointer;
 }
@@ -139,12 +140,12 @@
 }
 
 .actions {
-  min-height: 78px;
+  min-height: 72px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 16px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
 }
 .actions p { margin: 0; color: var(--luma-colors-crater-base); font-size: 13px; font-weight: 400; }
 
@@ -160,7 +161,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 32px;
-  padding: 28px 24px;
+  padding: 24px var(--luma-panel-pad-x);
 }
 .qrWrap {
   display: grid;

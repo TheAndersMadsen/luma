@@ -91,10 +91,8 @@ export default function NewNotePage() {
       <div className={styles.detailHeader}>
         <div data-testid="top-toolbar-left">
           <div data-testid="top-back-button">
-            <Link href="/notes" aria-label="Back to Notes">
-              <span className={buttons.circularButton}>
-                <BackIcon size={20} />
-              </span>
+            <Link href="/notes" aria-label="Back to Notes" className={buttons.circularButton}>
+              <BackIcon size={20} />
             </Link>
           </div>
         </div>

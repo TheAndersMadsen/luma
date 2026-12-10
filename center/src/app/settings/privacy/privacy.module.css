@@ -17,7 +17,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -43,7 +43,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 22px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   cursor: pointer;
   list-style: none;
 }

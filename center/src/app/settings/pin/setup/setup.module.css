@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
 }
 
 .introduction p {
@@ -16,7 +16,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -46,14 +46,14 @@
 
 .progressTrack {
   height: 4px;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-penumbra-base);
   overflow: hidden;
 }
 
 .progressFill {
   height: 100%;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-status-live);
   transition: width var(--transition-duration) ease-out;
 }
@@ -64,7 +64,7 @@
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   gap: 16px;
-  padding: 20px 24px;
+  padding: 18px var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -85,7 +85,7 @@
   width: 28px;
   height: 28px;
   margin-top: 1px;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   box-shadow: inset 0 0 0 1px var(--luma-colors-lunar-grey-dark-200);
   font-size: 13px;
   font-weight: 500;
@@ -140,7 +140,7 @@
   align-items: center;
   flex: none;
   padding: 2px 8px;
-  border-radius: 100px;
+  border-radius: var(--luma-radius-pill);
   background: rgba(255, 255, 255, 0.06);
   font-size: 11px;
   font-weight: 500;
@@ -269,6 +269,7 @@
 }
 
 .networkChosen {
+  margin: 0;
   font-size: 15px;
   font-weight: 500;
   color: var(--luma-colors-white);
@@ -301,10 +302,10 @@
 
 .capabilityGroup {
   margin: 0;
-  padding: 14px 24px 10px;
-  font-size: 12px;
+  padding: 14px var(--luma-panel-pad-x) 10px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--luma-text-muted);
 }
@@ -322,7 +323,7 @@
   justify-content: space-between;
   gap: 16px;
   min-width: 0;
-  padding: 14px 24px;
+  padding: 14px var(--luma-panel-pad-x);
   background: var(--luma-colors-penumbra-base);
 }
 

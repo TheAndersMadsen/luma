@@ -55,6 +55,43 @@ export const DASHBOARD_SECTION_LINKS: Readonly<Record<DashboardPartKey, string>>
 
 export type DashboardCategoryCounts = Readonly<Record<DashboardFilter, number>>;
 
+export interface FrontpageSlots {
+  readonly photos: DashboardContent["photos"];
+  readonly aiSessions: DashboardContent["aiSessions"];
+  readonly notes: DashboardContent["notes"];
+  readonly playTrackEvents: DashboardContent["playTrackEvents"];
+  readonly phoneCalls: DashboardContent["phoneCalls"];
+}
+
+/**
+ * Picks a balanced frontpage collage from the recent highlights Cosmos returns.
+ * Shows up to 3 recent captures (1 hero + 2 compact tiles) alongside recent
+ * Ai Mic answers, notes, music, and calls so Memories reads as a frontpage of
+ * how you use your Ai Pin.
+ */
+export function selectFrontpageSlots(
+  content: DashboardContent,
+  filter: DashboardFilter,
+): FrontpageSlots {
+  if (filter !== "all") {
+    return {
+      photos: filter === "captures" ? content.photos : [],
+      aiSessions: filter === "aiMic" ? content.aiSessions : [],
+      notes: filter === "notes" ? content.notes : [],
+      playTrackEvents: filter === "music" ? content.playTrackEvents : [],
+      phoneCalls: filter === "calls" ? content.phoneCalls : [],
+    };
+  }
+  const hasPhotos = content.photos.length > 0;
+  return {
+    photos: content.photos.slice(0, 3),
+    aiSessions: content.aiSessions.slice(0, 2),
+    notes: content.notes.slice(0, 3),
+    playTrackEvents: content.playTrackEvents.slice(0, hasPhotos ? 3 : 4),
+    phoneCalls: content.phoneCalls.slice(0, 1),
+  };
+}
+
 /** "Music", "Music and Calls", "Notes, Music and Calls". */
 export function formatPartNameList(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";

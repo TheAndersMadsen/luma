@@ -93,7 +93,7 @@ export function MyDataView({ initialData }: { readonly initialData?: MyDataOverv
         <div className={styles.myDataOverviewCenteringContainer}>
           <div className={styles.myDataOverviewGridContainer}>
             {data.data.map((entry) => (
-              <Link key={entry.key} href={entry.href}>
+              <Link key={entry.key} href={entry.href} className={styles.overviewTileLink}>
                 <div className={styles.overviewTile}>
                   {/* icon-only head: the recovered overview DOM did NOT keep the
                       domain name up here — it sits between the Today value and the

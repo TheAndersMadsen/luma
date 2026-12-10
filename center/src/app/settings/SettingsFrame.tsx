@@ -45,10 +45,13 @@ export function SettingsFrame({
             className={`${styles.settingsPageHeader} ${overview ? styles.settingsPageHeaderOverview : ""}`}
           >
             <div className={styles.settingsPageHeaderLeftButton}>
-              <Link href={backHref} aria-label={backLabel} title={backLabel}>
-                <span className={buttons.circularButton}>
-                  <BackIcon size={20} />
-                </span>
+              <Link
+                href={backHref}
+                aria-label={backLabel}
+                title={backLabel}
+                className={buttons.circularButton}
+              >
+                <BackIcon size={20} />
               </Link>
             </div>
             <div className={styles.settingsPageHeaderTitleGroup}>

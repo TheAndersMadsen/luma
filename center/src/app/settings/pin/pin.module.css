@@ -49,7 +49,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -85,6 +85,7 @@
 
 /* Explanatory prose under a section, never containing data. */
 .note {
+  margin: 0;
   font-size: 14px;
   font-weight: 400;
   line-height: 1.45;
@@ -94,7 +95,7 @@
 
 /* The same, on the section row rhythm. */
 .noteRow {
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -126,7 +127,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -165,7 +166,7 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 20px 24px;
+  padding: 20px var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -193,6 +194,7 @@
 
 /* What a field means, or what writing it will do. Never an error. */
 .fieldHint {
+  margin: 0;
   font-size: 13px;
   font-weight: 400;
   line-height: 1.45;
@@ -210,11 +212,12 @@
 
 /* A short state caption on the row rhythm ("Checking the Pin…"). */
 .stateRow {
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
 }
 
 /* Work in progress, in the caption colour so it cannot read as a value. */
 .busy {
+  margin: 0;
   font-size: 15px;
   font-weight: 400;
   color: var(--luma-colors-crater-base);

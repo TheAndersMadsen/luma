@@ -1,73 +1,19 @@
 /*
- * Memories, the root view. Card slots follow the recovered contract by default:
- * 1 photo, 1 Ai Mic, 2 music, 3 notes, 1 call, 1 health, with typed filtering,
- * date-grouped timeline, and modern 2026 polish using Luma's design tokens.
+ * Memories, the root Ai Pin frontpage.
+ * Displays a balanced collage of recent photos, Ai Mic answers, notes, music,
+ * and calls on the shared Page canvas and Luma design tokens.
  */
 
-.dashboardShell {
-  max-width: 1280px;
-  margin: 0 auto;
+.dashboardBody {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-
-.dashboardHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding-top: 4px;
-}
-
-.pageTitle {
-  margin: 0;
-  font-size: clamp(28px, 3vw, 34px);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.1;
-  color: var(--luma-colors-white);
-}
-
-.headerActions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.quickAction {
-  min-height: 40px;
-  padding: 0 15px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1;
-  background: var(--luma-colors-penumbra-base);
-  color: var(--luma-colors-white);
-  box-shadow: var(--outline-shadow);
-  transition:
-    background-color var(--transition-duration) ease-out,
-    box-shadow var(--transition-duration) ease-out;
-}
-
-.quickAction:hover {
-  background: var(--luma-colors-lunar-grey-dark-200);
-}
-
-.quickAction:focus-visible {
-  outline: 2px solid var(--luma-colors-beam-base);
-  outline-offset: 2px;
+  gap: 20px;
 }
 
 .filterBar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
   max-width: 100%;
   padding: 2px 0;
@@ -80,15 +26,15 @@
 
 .filterPill {
   min-height: 36px;
-  padding: 0 13px;
-  border-radius: 999px;
+  padding: 0 14px;
+  border-radius: var(--luma-radius-pill);
   display: inline-flex;
   align-items: center;
   gap: 7px;
   flex: none;
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
-  color: var(--luma-text-muted);
+  color: var(--luma-colors-crater-base);
   font-size: 13px;
   font-weight: 500;
   transition:
@@ -99,25 +45,20 @@
 
 .filterPill:hover {
   color: var(--luma-colors-white);
-  background: var(--luma-colors-lunar-grey-dark-200);
+  background: var(--luma-colors-button-background-dark-secondary-base);
 }
 
 .filterPill[aria-pressed="true"] {
   color: var(--luma-colors-white);
-  background: var(--luma-colors-lunar-grey-dark-200);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-}
-
-.filterPill:focus-visible {
-  outline: 2px solid var(--luma-colors-beam-base);
-  outline-offset: 2px;
+  background: var(--luma-colors-button-background-dark-secondary-hover);
+  box-shadow: var(--focused-outline-shadow);
 }
 
 .filterCount {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--luma-radius-pill);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -132,7 +73,7 @@
   display: inline-flex;
   gap: 4px;
   padding: 4px;
-  border-radius: 999px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
 }
@@ -140,11 +81,11 @@
 .viewControls button {
   min-height: 36px;
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: var(--luma-radius-pill);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--luma-text-muted);
+  color: var(--luma-colors-crater-base);
   font-size: 13px;
   font-weight: 500;
   transition:
@@ -158,16 +99,11 @@
 
 .viewControls button[aria-pressed="true"] {
   color: var(--luma-colors-white);
-  background: var(--luma-colors-lunar-grey-dark-200);
-}
-
-.viewControls button:focus-visible {
-  outline: 2px solid var(--luma-colors-beam-base);
-  outline-offset: 2px;
+  background: var(--luma-colors-button-background-dark-secondary-hover);
 }
 
 .filteredEmpty {
-  padding: 28px 0;
+  padding: 24px 0;
 }
 
 .sectionFooter {
@@ -180,18 +116,13 @@
   font-size: 13px;
   font-weight: 500;
   color: var(--luma-colors-beam-base);
-  padding: 6px 12px;
-  border-radius: 999px;
+  padding: 8px 14px;
+  border-radius: var(--luma-radius-pill);
   transition: background-color var(--transition-duration) ease-out;
 }
 
 .sectionLink:hover {
   background: rgba(0, 255, 224, 0.08);
-}
-
-.sectionLink:focus-visible {
-  outline: 2px solid var(--luma-colors-beam-base);
-  outline-offset: 2px;
 }
 
 .dashboardGrid {
@@ -225,7 +156,7 @@
 
 .timelineGroupTitle {
   margin: 0;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -234,9 +165,9 @@
 
 .timelineGroupCount {
   font-size: 11px;
-  color: var(--luma-text-muted);
+  color: var(--luma-colors-crater-base);
   background: var(--luma-colors-penumbra-base);
-  border-radius: 999px;
+  border-radius: var(--luma-radius-pill);
   padding: 2px 8px;
   font-variant-numeric: tabular-nums;
 }
@@ -263,18 +194,18 @@
 }
 
 .timelineLink {
-  min-height: 88px;
+  min-height: 84px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: center;
   gap: 8px;
-  padding: 16px 20px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   transition: background-color var(--transition-duration) ease-out;
 }
 
 .timelineLink:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.035);
 }
 
 .timelineLink:focus-visible {
@@ -303,8 +234,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: var(--luma-text-muted);
+  color: var(--luma-colors-crater-base);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .timelineKind {
@@ -334,7 +266,7 @@
 }
 
 .timelineTitle {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
   line-height: 1.3;
   color: var(--luma-colors-white);
@@ -346,8 +278,9 @@
 .timelineDetail {
   display: -webkit-box;
   overflow: hidden;
-  color: var(--luma-text-muted);
+  color: var(--luma-colors-crater-base);
   font-size: 14px;
+  font-weight: 400;
   line-height: 1.4;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -379,7 +312,7 @@
   padding: 4px;
   font-size: 10px;
   text-align: center;
-  color: var(--luma-text-muted);
+  color: var(--luma-colors-crater-base);
 }
 
 .timelineArtwork {
@@ -396,7 +329,7 @@
   border-radius: var(--luma-radius-surface);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
-  padding: 22px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -409,14 +342,7 @@
 
 a.card:hover {
   transform: translateY(-2px);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-    0 12px 28px rgba(0, 0, 0, 0.28);
-}
-
-a.card:focus-visible {
-  outline: 2px solid var(--luma-colors-beam-base);
-  outline-offset: 2px;
+  box-shadow: var(--focused-outline-shadow);
 }
 
 .cardHead {
@@ -432,17 +358,18 @@ a.card:focus-visible {
 
 .cardTimestamp {
   margin-top: auto;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--luma-colors-crater-base);
+  font-variant-numeric: tabular-nums;
 }
 
-/* photo tile, spans two columns and two rows, like the original */
+/* Hero photo tile spans two columns and two rows; secondary photos stay compact 1x1. */
 .photoCard {
   grid-column: span 2;
   grid-row: span 2;
   position: relative;
-  min-height: 410px;
+  min-height: 412px;
   padding: 0;
   overflow: hidden;
 }
@@ -450,7 +377,7 @@ a.card:focus-visible {
 .photoCardCompact {
   grid-column: span 1;
   grid-row: span 1;
-  min-height: 220px;
+  min-height: 196px;
 }
 
 .photoImage {
@@ -474,11 +401,10 @@ a.card:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  color: var(--luma-text-muted);
+  color: var(--luma-colors-crater-base);
   font-size: 12px;
   font-weight: 400;
   text-align: center;
-  /* An eclipse placeholder rather than a flat void when a frame can't render. */
   background:
     radial-gradient(120% 90% at 30% 20%, rgba(0, 255, 224, 0.06), transparent 55%),
     linear-gradient(160deg, var(--luma-colors-penumbra-base), var(--luma-colors-eclipse-base));
@@ -491,18 +417,18 @@ a.card:focus-visible {
   background: linear-gradient(
     to top,
     rgba(0, 0, 0, 0.72) 0%,
-    rgba(0, 0, 0, 0.22) 34%,
+    rgba(0, 0, 0, 0.2) 34%,
     transparent 62%
   );
 }
 
 .photoBadge {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: 14px;
+  left: 14px;
   padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(15, 15, 15, 0.62);
+  border-radius: var(--luma-radius-pill);
+  background: rgba(15, 15, 15, 0.64);
   backdrop-filter: blur(8px);
   color: var(--luma-colors-white);
   font-size: 11px;
@@ -513,10 +439,10 @@ a.card:focus-visible {
 
 .photoCaption {
   position: absolute;
-  left: 20px;
-  bottom: 18px;
-  right: 20px;
-  font-size: 15px;
+  left: 16px;
+  bottom: 14px;
+  right: 16px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--luma-colors-white);
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.75);
@@ -549,16 +475,14 @@ a.card:focus-visible {
   overflow: hidden;
 }
 
-/* note cards, yellow */
+/* Note cards */
 .noteCard {
   background: var(--luma-colors-yellow-100);
   color: var(--luma-colors-black);
 }
 
 a.noteCard:hover {
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.12),
-    0 12px 28px rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
 }
 
 .noteCard .cardHead {
@@ -566,13 +490,13 @@ a.noteCard:hover {
 }
 
 .noteCard .cardTimestamp {
-  color: rgba(0, 0, 0, 0.52);
+  color: rgba(0, 0, 0, 0.54);
 }
 
 .noteTitle {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.25;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -583,14 +507,14 @@ a.noteCard:hover {
   font-size: 14px;
   font-weight: 400;
   line-height: 1.42;
-  opacity: 0.8;
+  opacity: 0.82;
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-/* music cards */
+/* Music cards */
 .musicRow {
   display: flex;
   align-items: center;
@@ -635,32 +559,33 @@ a.noteCard:hover {
 
 .serviceTag {
   margin-top: auto;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--luma-colors-crater-base);
+  font-variant-numeric: tabular-nums;
 }
 
-/* call card */
+/* Call card */
 .callName {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 500;
-  line-height: 1.22;
+  line-height: 1.25;
   color: var(--luma-colors-white);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* health tile, "Coming soon" */
+/* Health tile */
 .healthCard {
   align-items: flex-start;
   justify-content: space-between;
 }
 
 .healthTitle {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 500;
-  line-height: 1.22;
+  line-height: 1.25;
 }
 
 .comingSoon {
@@ -669,19 +594,13 @@ a.noteCard:hover {
   color: var(--luma-colors-crater-base);
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1120px) {
   .dashboardGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 700px) {
-  .dashboardHeader {
-    align-items: flex-start;
-  }
-  .controlsBar {
-    align-items: stretch;
-  }
+@media (max-width: 640px) {
   .viewControls {
     align-self: flex-start;
   }
@@ -694,14 +613,16 @@ a.noteCard:hover {
   }
   .photoCard {
     grid-row: auto;
-    min-height: 300px;
+    min-height: 280px;
+  }
+  .photoCardCompact {
+    min-height: 220px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .card,
-  .photoImage,
-  .spin {
+  .photoImage {
     transition: none;
     animation: none;
   }

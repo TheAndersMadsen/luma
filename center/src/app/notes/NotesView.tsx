@@ -16,15 +16,15 @@ import { NOTES_PAGE_SIZE, NotesPager, pageFromParam } from "./NotesPager";
 
 const toolbarRight = (
   <>
-    <Link href="/notes/search" aria-label="Search notes">
-      <span className={buttons.circularButton}>
-        <SearchIcon size={20} />
-      </span>
+    <Link href="/notes/search" aria-label="Search notes" className={buttons.circularButton}>
+      <SearchIcon size={20} />
     </Link>
-    <Link href="/notes/new" aria-label="New note">
-      <span className={`${buttons.circularButton} ${buttons.circularButtonAccent}`}>
-        <PlusIcon size={22} />
-      </span>
+    <Link
+      href="/notes/new"
+      aria-label="New note"
+      className={`${buttons.circularButton} ${buttons.circularButtonAccent}`}
+    >
+      <PlusIcon size={22} />
     </Link>
   </>
 );
@@ -49,7 +49,7 @@ function Notes({
   if (isLoading && !data) {
     return (
       <Shell toolbarRight={toolbarRight}>
-        <Page>
+        <Page width="content">
           {/* the CSS-columns masonry the notes land in, not the generic grid */}
           <CardsSkeleton variant="notes" count={6} />
         </Page>
@@ -60,7 +60,7 @@ function Notes({
   if (isError || !data) {
     return (
       <Shell toolbarRight={toolbarRight}>
-        <Page>
+        <Page width="content">
           <ErrorState
             title="Couldn't load your notes"
             detail={error instanceof Error ? error.message : undefined}
@@ -84,7 +84,7 @@ function Notes({
 
   return (
     <Shell toolbarRight={toolbarRight}>
-      <Page>
+      <Page width="content">
         <PageHeader
           title="Notes"
           description="Thoughts and lists saved from your Pin or written here."

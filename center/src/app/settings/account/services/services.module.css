@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 20px 24px;
+  padding: 18px var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -88,7 +88,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 24px;
+  padding: 14px var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -108,7 +108,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
 }
 
@@ -130,18 +130,21 @@
 }
 
 .providerNote {
+  margin: 0;
   display: grid;
   gap: 10px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-bottom: 1px solid var(--luma-divider);
   color: var(--luma-colors-crater-base);
   font-size: 13px;
+  font-weight: 400;
   line-height: 1.5;
 }
 
 .providerNote strong { color: var(--luma-colors-white); font-weight: 500; }
 .providerNote > span { display: block; }
 .providerNote a { color: var(--luma-colors-beam-base); }
+.providerNote a:hover { text-decoration: underline; }
 
 .providerHeading {
   display: flex;
@@ -157,11 +160,9 @@
   margin-top: 4px;
 }
 
-.deviceCode {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 0;
+.providerNote .deviceCode {
+  border-top: 0;
+  padding: 10px 0 4px;
 }
 
 .deviceCode .pairingTimer {
@@ -176,9 +177,10 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   color: var(--luma-colors-crater-base);
   font-size: 13px;
+  font-weight: 400;
   line-height: 1.45;
 }
 
@@ -194,7 +196,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
-  padding: 4px 24px 20px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
 }
 
 .primaryButton {
@@ -219,14 +221,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
 }
 
 /* The "is it really working" check: one field, one button, a short result list. */
 .searchPanel {
   display: grid;
   gap: 12px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   border-top: 1px solid var(--luma-divider);
 }
 
@@ -317,15 +319,29 @@
 .integrationGroup > summary {
   cursor: pointer;
   list-style: none;
-  min-height: 82px;
+  min-height: 76px;
 }
 .integrationGroup > summary::-webkit-details-marker { display: none; }
-.integrationGroup > summary::after { content: "+"; font-size: 23px; color: var(--luma-text-muted); flex: none; }
+.integrationGroup > summary::after { content: "+"; font-size: 22px; font-weight: 300; color: var(--luma-text-muted); flex: none; }
 .integrationGroup[open] > summary::after { content: "−"; }
 .integrationGroup > summary > span:first-child { flex: 1; }
-.integrationGroup > summary:hover { background: rgb(255 255 255 / 4%); }
-.integrationTestActions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 0 24px 20px; }
-.integrationActions[data-dirty="true"] { position: sticky; bottom: 86px; background: var(--luma-colors-penumbra-base); border-top: 1px solid var(--luma-divider); z-index: 2; }
+.integrationGroup > summary:hover { background: rgb(255 255 255 / 3.5%); }
+.integrationTestActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
+  border-top: 1px solid var(--luma-divider);
+}
+.integrationActions[data-dirty="true"] {
+  position: sticky;
+  bottom: 88px;
+  background: var(--luma-colors-penumbra-base);
+  border-top: 1px solid var(--luma-divider);
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.42);
+  z-index: 2;
+}
 
 .integrationIntro,
 .integrationField,
@@ -335,7 +351,25 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
+}
+
+.fieldControl {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 360px);
+}
+
+.fieldControl .integrationInput {
+  width: 100%;
+}
+
+.fieldControl small {
+  color: var(--luma-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .integrationIntro {
@@ -420,11 +454,14 @@
 }
 
 .deviceCode {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   border-top: 1px solid var(--luma-divider);
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   color: var(--luma-colors-crater-base);
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .deviceCode a,
@@ -443,11 +480,16 @@
   display: grid;
   gap: 4px;
   margin: 0;
-  padding: 14px 24px;
+  padding: 14px var(--luma-panel-pad-x);
   border-top: 1px solid var(--luma-divider);
   color: var(--luma-colors-crater-base);
   font-size: 13px;
+  font-weight: 400;
   line-height: 1.5;
+}
+
+.providerNote + .os3Status {
+  border-top: 0;
 }
 
 .os3Status strong,
@@ -472,8 +514,25 @@
   font-style: normal;
 }
 
+.os3Steps a {
+  color: var(--luma-colors-beam-base);
+}
+
+.os3Steps a:hover {
+  text-decoration: underline;
+}
+
+.os3Steps code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--luma-colors-penumbra-200);
+  color: var(--luma-colors-white);
+}
+
 .integrationMessage {
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   color: var(--luma-colors-crater-base);
   font-size: 14px;
   line-height: 1.5;
@@ -522,6 +581,7 @@
   }
   .integrationInput,
   .secretControl,
+  .fieldControl,
   .providerSelect { width: 100%; max-width: none; }
   .integrationIntroActions { justify-content: space-between; }
   .integrationActions > button { align-self: flex-end; }
@@ -540,7 +600,7 @@
 .mcpTools {
   list-style: none;
   margin: 0;
-  padding: 6px 24px 14px;
+  padding: 8px var(--luma-panel-pad-x) 14px;
   display: grid;
   gap: 8px;
   border-top: 1px solid var(--luma-divider);
@@ -573,7 +633,7 @@
 .mcpEdit { border-top: 1px solid var(--luma-divider); }
 .mcpEdit > summary {
   cursor: pointer;
-  padding: 14px 24px;
+  padding: 14px var(--luma-panel-pad-x);
   color: var(--luma-colors-beam-base);
   font-size: 14px;
 }

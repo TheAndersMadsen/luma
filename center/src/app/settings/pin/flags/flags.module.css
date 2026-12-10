@@ -36,14 +36,14 @@
 
 .technicalDetails > summary {
   min-height: 44px;
-  padding: 18px 24px;
+  padding: var(--luma-row-pad-y) var(--luma-panel-pad-x);
   font-size: 15px;
   color: var(--luma-colors-white);
   cursor: pointer;
 }
 
 .technicalNote {
-  padding: 0 24px 16px;
+  padding: 0 var(--luma-panel-pad-x) 16px;
 }
 
 .remoteNotice {
