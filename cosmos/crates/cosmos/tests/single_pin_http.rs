@@ -64,7 +64,7 @@ async fn single_pin_http_admission_keeps_credentials_behind_one_server_slot() {
         .timeout(Duration::from_secs(2))
         .build()
         .unwrap();
-    let endpoint = format!("http://{http}/demo-api/admin/provision");
+    let endpoint = format!("http://{http}/admin/provision");
     for _ in 0..100 {
         if client
             .get(format!("http://{http}/healthz"))

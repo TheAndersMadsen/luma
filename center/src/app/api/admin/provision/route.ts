@@ -15,7 +15,7 @@ const STOCK_PRODUCT = "00000001";
 
 /**
  * POST /api/admin/provision, mint a device-attestation credential for a new Pin,
- * proxied to `/demo-api/admin/provision`. Body: `{ device_id, product? }`.
+ * proxied to `/admin/provision`. Body: `{ device_id, product? }`.
  *
  * The response carries the device certificate, its private key (issued once,
  * never stored), the signing intermediate and operator root, everything the
@@ -86,7 +86,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const res = await fetch(`${COSMOS_WEBAPI}/demo-api/admin/provision`, {
+    const res = await fetch(`${COSMOS_WEBAPI}/admin/provision`, {
       method: "POST",
       cache: "no-store",
       signal: cosmosDeadlineSignal(),

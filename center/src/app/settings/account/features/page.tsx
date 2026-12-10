@@ -271,7 +271,7 @@ function FlagRow({ flag, busy, error, delivery, onWrite, onRevert }: {
         {delivery ? <StatusMessage tone="info" inline>{deliveryResultText(delivery)}</StatusMessage> : null}
       </div>
       <div className={styles.flagControl}>
-        {!flag.editable ? <span>Always available</span> : flag.type === "bool" ? (
+        {!flag.editable ? <span className={styles.valueCaption}>Always available</span> : flag.type === "bool" ? (
           <Switch checked={Boolean(flag.effective)} onChange={onWrite} label={flag.effective ? "On" : "Off"} disabled={busy} />
         ) : (
           <div className={styles.scalarControl}>

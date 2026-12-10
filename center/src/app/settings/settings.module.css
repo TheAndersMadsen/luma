@@ -96,9 +96,14 @@
 .pinOverview {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  border: 1px solid var(--luma-divider);
-  border-radius: 20px;
-  background: linear-gradient(115deg, #172824 0%, var(--luma-colors-penumbra-base) 65%);
+  border: 0;
+  border-radius: var(--luma-radius-raised);
+  box-shadow: var(--outline-shadow);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--luma-colors-beam-200) 28%, var(--luma-colors-penumbra-base)) 0%,
+    var(--luma-colors-penumbra-base) 65%
+  );
   margin-bottom: 20px;
   overflow: hidden;
 }
@@ -172,7 +177,7 @@
   width: 100%;
   min-height: 36px;
   padding: 6px 12px;
-  border-radius: 10px;
+  border-radius: var(--luma-radius-control);
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   color: var(--luma-colors-beam-base);
@@ -193,7 +198,7 @@
 }
 
 .settingsGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 16px; }
-.settingsCategory, .advancedSettings { min-width: 0; border: 1px solid var(--luma-divider); border-radius: 16px; background: var(--luma-colors-penumbra-base); overflow: hidden; display: flex; flex-direction: column; }
+.settingsCategory, .advancedSettings { min-width: 0; border: 0; border-radius: var(--luma-radius-surface); background: var(--luma-colors-penumbra-base); box-shadow: var(--outline-shadow); overflow: hidden; display: flex; flex-direction: column; }
 .categoryIntro { padding: 16px 20px 12px; border-bottom: 1px solid var(--luma-divider); }
 .categoryIntro h2 { margin: 0 0 2px; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; }
 .categoryIntro p { margin: 0; color: var(--luma-text-muted); font-size: 13px; line-height: 1.4; }
@@ -242,7 +247,7 @@
   gap: 6px;
   color: var(--luma-text-muted);
   padding: 6px 12px;
-  border-radius: 10px;
+  border-radius: var(--luma-radius-control);
   font-size: 13px;
   font-weight: 500;
   transition: color var(--transition-duration) ease-out, background-color var(--transition-duration) ease-out;
@@ -264,13 +269,18 @@
   gap: 8px;
   min-height: 38px;
   padding: 0 12px;
-  border-radius: 12px;
+  border-radius: var(--luma-radius-control);
   color: var(--luma-text-muted);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
+  transition: box-shadow var(--transition-duration) ease-out;
 }
 
 .navSearch:focus-within {
+  box-shadow: var(--focused-outline-shadow);
+}
+
+.navSearch:focus-within:has(:focus-visible) {
   box-shadow: var(--focused-outline-shadow), 0 0 0 2px var(--luma-colors-beam-base);
 }
 
@@ -282,6 +292,10 @@
   background: transparent;
   color: var(--luma-colors-white);
   font-size: 13px;
+}
+
+.navSearch input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 
 .navSearch input::placeholder {
@@ -307,7 +321,7 @@
   font-size: 13px;
 }
 
-.navAdvanced > summary { padding: 10px 12px; cursor: pointer; color: var(--luma-text-muted); font-size: 13px; font-weight: 500; border-radius: 10px; }
+.navAdvanced > summary { padding: 8px 12px; cursor: pointer; color: var(--luma-text-muted); font-size: 13px; font-weight: 500; border-radius: var(--luma-radius-control); }
 .navAdvanced > summary:hover { color: var(--luma-colors-white); }
 .navAdvanced[open] > summary { margin-bottom: 6px; }
 
@@ -421,68 +435,22 @@
   color: var(--luma-text-muted);
 }
 
-/* footer id="footer-nav", the bottom system bar restored on Settings pages. */
-.footerNav {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  padding: 22px 26px;
-  pointer-events: none;
-  z-index: 20;
-  color: var(--luma-colors-white);
-}
-
-.footerNav::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to top, var(--luma-colors-black) 20%, transparent);
-  pointer-events: none;
-  z-index: -1;
-}
-
-.footerNav > * > * {
-  pointer-events: auto;
-}
-
-.footerNavLeft {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-}
-
-.footerNavCenter {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.footerNavRight {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-
 /* NavBase */
 .navContainer {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .categoryHeader {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--luma-text-muted);
@@ -501,9 +469,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
-  min-height: 36px;
-  border-radius: 10px;
+  padding: 6px 12px;
+  min-height: 34px;
+  border-radius: var(--luma-radius-control);
   color: var(--luma-colors-crater-base);
   transition:
     background-color var(--transition-duration) ease-out,
@@ -555,7 +523,7 @@
 .section {
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: var(--luma-radius-surface);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
   margin-bottom: var(--gap-size);
@@ -647,7 +615,7 @@
   line-height: 1.4;
   color: var(--luma-colors-crater-base);
   background: var(--luma-colors-penumbra-200);
-  border-radius: 10px;
+  border-radius: var(--luma-radius-control);
   padding: 12px 14px;
 }
 
@@ -816,9 +784,14 @@
   color: var(--luma-text-muted);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
+  transition: box-shadow var(--transition-duration) ease-out;
 }
 
 .settingsSearch:focus-within {
+  box-shadow: var(--focused-outline-shadow);
+}
+
+.settingsSearch:focus-within:has(:focus-visible) {
   box-shadow: var(--focused-outline-shadow), 0 0 0 2px var(--luma-colors-beam-base);
 }
 
@@ -830,6 +803,10 @@
   color: var(--luma-colors-white);
   background: transparent;
   font: inherit;
+}
+
+.settingsSearch input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 
 .settingsSearch input::placeholder {

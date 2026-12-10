@@ -10,7 +10,7 @@ import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSuppor
 import { queueFeatureSync } from "@/server/domain/settings";
 import { requireOperatorRequest } from "@/server/operator";
 
-const path = "/demo-api/admin/integrations";
+const path = "/admin/integrations";
 
 function unavailable() {
   return Response.json(

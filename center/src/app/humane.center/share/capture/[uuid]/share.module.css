@@ -39,7 +39,7 @@
   height: auto;
   max-height: 82dvh;
   object-fit: contain;
-  border-radius: 16px;
+  border-radius: var(--luma-radius-surface);
   box-shadow: var(--outline-shadow);
   background: var(--luma-colors-penumbra-base);
 }

@@ -1628,7 +1628,7 @@ function deploymentStatus(options) {
     "--show-error",
     "--max-time",
     "5",
-    "http://127.0.0.1:8080/demo-api/status",
+    "http://127.0.0.1:8080/assistant/status",
   ]);
   try {
     return JSON.parse(raw);
@@ -1659,7 +1659,7 @@ function trace(options, spec, replay) {
       "content-type: application/json",
       "--data-binary",
       "@-",
-      "http://127.0.0.1:8080/demo-api/trace",
+      "http://127.0.0.1:8080/assistant/trace",
     ],
     JSON.stringify(assistantTracePayload(spec, replay)),
     spec,

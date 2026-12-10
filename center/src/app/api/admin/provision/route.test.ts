@@ -54,7 +54,7 @@ describe("POST /api/admin/provision", () => {
 
     expect(response.status).toBe(200);
     const [url, init] = seams.fetch.mock.calls[0]!;
-    expect(url).toBe("https://cosmos.test/demo-api/admin/provision");
+    expect(url).toBe("https://cosmos.test/admin/provision");
     expect(JSON.parse(init.body)).toEqual({ device_id: "abc123", product: "00000001" });
   });
 

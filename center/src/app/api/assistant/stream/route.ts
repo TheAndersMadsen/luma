@@ -11,7 +11,7 @@ import { sessionExpiredResponse } from "@/server/routeErrors";
 /**
  * POST /api/assistant/stream, drive one assistant turn and stream every step as
  * it happens. A passthrough to the ai-bus `Understand` loop
- * (`/demo-api/trace/stream`): the interstitial cue, each tool call and its
+ * (`/assistant/stream`): the interstitial cue, each tool call and its
  * observation, then the spoken answer, the same loop a Pin runs, in the Center.
  *
  * Cosmos records the answered turn in the wearer's history itself, under the
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Not authenticated.", reauthenticate: true }, { status: 401 });
   }
 
-  const upstream = await fetch(`${COSMOS_WEBAPI}/demo-api/trace/stream`, {
+  const upstream = await fetch(`${COSMOS_WEBAPI}/assistant/stream`, {
     method: "POST",
     headers: { ...identity, "content-type": "application/json" },
     body,

@@ -44,7 +44,7 @@ import { DELETE } from "./[id]/route";
 import { POST as TEST } from "./[id]/test/route";
 
 const CENTER = "https://center.test";
-const COSMOS = "https://cosmos.test/demo-api/admin/mcp";
+const COSMOS = "https://cosmos.test/admin/mcp";
 
 type Options = { origin?: string | null; body?: string; contentType?: string };
 

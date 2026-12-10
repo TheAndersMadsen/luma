@@ -3,7 +3,7 @@ import { COSMOS_WEBAPI, COSMOS_WEBAPI_ENABLED } from "@/server/cosmos";
 
 /**
  * POST /api/assistant/speech, synthesize the spoken answer (Azure neural voice
- * when configured), proxied from `/demo-api/speech`. Returns audio bytes.
+ * when configured), proxied from `/assistant/speech`. Returns audio bytes.
  *
  * The deadline bounds the wait for Cosmos's HEADERS only, the way the capture
  * download bounds its wait: `AbortSignal.timeout` on the fetch itself would also
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   );
   let upstream: Response | null;
   try {
-    upstream = await fetch(`${COSMOS_WEBAPI}/demo-api/speech`, {
+    upstream = await fetch(`${COSMOS_WEBAPI}/assistant/speech`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,

@@ -132,12 +132,12 @@ export type PinPairingRelease =
 
 const PIN_DEVICE_ID = /^[0-9a-f]{1,64}$/u;
 
-/** Every Pin pairing Cosmos holds (`GET /demo-api/admin/devices`). Operator only. */
+/** Every Pin pairing Cosmos holds (`GET /admin/devices`). Operator only. */
 export async function operatorPinPairings(session: Session | null): Promise<PinPairingRoster> {
   if (operatorGateOutcome(session) !== "allow") return { state: "forbidden", pairings: [] };
   if (!COSMOS_ADMIN_ENABLED) return { state: "unconfigured", pairings: [] };
   try {
-    const response = await fetch(`${COSMOS_WEBAPI}/demo-api/admin/devices`, {
+    const response = await fetch(`${COSMOS_WEBAPI}/admin/devices`, {
       cache: "no-store",
       redirect: "error",
       signal: cosmosDeadlineSignal(),
@@ -171,7 +171,7 @@ export async function operatorPinPairings(session: Session | null): Promise<PinP
 
 /**
  * Release a Pin's pairing, whichever account holds it
- * (`DELETE /demo-api/admin/pairings/{deviceId}`). Operator only: a wearer's
+ * (`DELETE /admin/pairings/{deviceId}`). Operator only: a wearer's
  * session is refused here before Cosmos is asked, and Cosmos refuses anything
  * but the operator token. A Pin in block mode, or of unknown block state,
  * answers `blocked` unless `confirmBlocked` carries the operator's explicit
@@ -188,7 +188,7 @@ export async function releasePinPairing(
   if (!COSMOS_ADMIN_ENABLED) return "unconfigured";
   try {
     const confirmation = confirmBlocked ? "?confirm_blocked=true" : "";
-    const response = await fetch(`${COSMOS_WEBAPI}/demo-api/admin/pairings/${id}${confirmation}`, {
+    const response = await fetch(`${COSMOS_WEBAPI}/admin/pairings/${id}${confirmation}`, {
       method: "DELETE",
       cache: "no-store",
       redirect: "error",

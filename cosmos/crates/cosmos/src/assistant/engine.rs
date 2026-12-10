@@ -515,7 +515,7 @@ impl Engine {
     }
 
     /// Run one turn with optional out-of-band web chat history (only attached
-    /// by Center's `/demo-api/trace/stream`).
+    /// by Center's `/api/assistant/stream` -> Cosmos `/assistant/stream`).
     pub(crate) async fn run_with_web_history(
         &self,
         req: pb::SynapseUnderstandingRequest,

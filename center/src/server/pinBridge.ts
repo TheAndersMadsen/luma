@@ -272,7 +272,7 @@ async function pairings(
   const deadline = requestSignal(signal);
   let response: Response | null = null;
   try {
-    response = await fetchImpl(`${rosterBase}/demo-api/admin/devices`, {
+    response = await fetchImpl(`${rosterBase}/admin/devices`, {
       headers: { authorization: `Bearer ${rosterToken}` },
       cache: "no-store",
       redirect: "error",

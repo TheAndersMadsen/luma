@@ -156,6 +156,6 @@ test("the routes gate every identity write on the signed-in wearer's same-origin
   assert.doesNotMatch(deletion, /status: 501/u);
 
   for (const route of [pair, passcode, deletion]) {
-    assert.doesNotMatch(route, /demo-api|adminAuthHeaders/u);
+    assert.doesNotMatch(route, /\/admin\/|demo-api|adminAuthHeaders/u);
   }
 });

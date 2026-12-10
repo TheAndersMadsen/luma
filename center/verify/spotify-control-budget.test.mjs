@@ -31,7 +31,7 @@ async function fixture(t, adapter, ownershipDelay = 0) {
       json({ schema_version: 1, local_endpoint_id: "b".repeat(64), configured: true,
         device_id: deviceId, remote_endpoint_id: "c".repeat(64), connected: true,
         generation: 1, protocol: "penumbra-remote-center-v1" });
-    } else if (request.url === "/demo-api/admin/devices") {
+    } else if (request.url === "/admin/devices") {
       json({ pairings: [{ account_sub: session.sub, device_id: deviceId }] });
     } else {
       await adapter(request, response, json);

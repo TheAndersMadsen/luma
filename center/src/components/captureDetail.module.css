@@ -32,8 +32,7 @@
   width: min(760px, 96vw);
   max-height: 92dvh;
   overflow: auto;
-  /* radii: modal 22px (per the recovered layout tokens) */
-  border-radius: 22px;
+  border-radius: var(--luma-radius-raised);
   background: var(--luma-colors-eclipse-base);
   box-shadow: var(--outline-shadow), var(--menu-drop-shadow);
   padding: 14px 16px 22px;
@@ -96,7 +95,7 @@
   width: 100%;
   aspect-ratio: 3 / 4;
   max-height: 64dvh;
-  border-radius: 16px;
+  border-radius: var(--luma-radius-surface);
   overflow: hidden;
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
@@ -116,7 +115,7 @@
 .burstPanel {
   margin-top: 14px;
   padding: 14px;
-  border-radius: 16px;
+  border-radius: var(--luma-radius-surface);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
 }
@@ -137,7 +136,7 @@
 
 .burstHeader strong {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--luma-colors-white);
 }
 
@@ -186,7 +185,7 @@
   aspect-ratio: 4 / 3;
   overflow: hidden;
   border: 2px solid transparent;
-  border-radius: 11px;
+  border-radius: var(--luma-radius-control);
   background: var(--luma-colors-eclipse-base);
   transition: border-color var(--transition-duration) ease-out,
     transform var(--transition-duration) ease-out;
@@ -207,7 +206,7 @@
   padding: 3px 7px;
   border-radius: 999px;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--luma-colors-white);
   background: rgba(0, 0, 0, 0.68);
   backdrop-filter: blur(5px);
@@ -280,7 +279,7 @@
   color: var(--luma-text-muted);
   background:
     radial-gradient(130% 100% at 28% 18%, rgba(0, 255, 224, 0.06), transparent 55%),
-    linear-gradient(160deg, var(--luma-colors-penumbra-base, #1f2121), var(--luma-colors-eclipse-base, #0f0f0f));
+    linear-gradient(160deg, var(--luma-colors-penumbra-base), var(--luma-colors-eclipse-base));
 }
 
 .meta {
@@ -301,7 +300,7 @@
 .infoPanel {
   margin-top: 14px;
   padding: 16px 18px;
-  border-radius: 14px;
+  border-radius: var(--luma-radius-surface);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
   display: flex;
@@ -363,7 +362,7 @@
 .shareResult {
   margin-top: 14px;
   padding: 14px 16px;
-  border-radius: 14px;
+  border-radius: var(--luma-radius-surface);
   background: var(--luma-colors-penumbra-base);
   box-shadow: var(--outline-shadow);
   display: flex;

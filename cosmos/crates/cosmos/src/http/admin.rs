@@ -774,7 +774,7 @@ pub(super) struct ReleasePairingQuery {
     confirm_blocked: bool,
 }
 
-/// `DELETE /demo-api/admin/pairings/{device_id}[?confirm_blocked=true]`,
+/// `DELETE /admin/pairings/{device_id}[?confirm_blocked=true]`,
 /// release a Pin's pairing, whichever account holds it.
 ///
 /// A wearer releases only their own Pin (`account_api`), and pairing a Pin

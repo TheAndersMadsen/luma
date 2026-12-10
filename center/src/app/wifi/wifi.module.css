@@ -61,24 +61,26 @@
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  padding: 0 13px;
+  padding: 0 14px;
   border: 0;
   border-radius: var(--luma-radius-control);
-  outline: 0;
-  background: var(--luma-colors-black);
+  background: var(--luma-colors-penumbra-200);
   box-shadow: var(--outline-shadow);
   color: var(--luma-colors-white);
   font: inherit;
-  font-size: 16px;
+  font-size: 15px;
+  transition: box-shadow var(--transition-duration) ease-out;
 }
 
-.input:focus,
-.select:focus { box-shadow: var(--focused-outline-shadow), 0 0 0 2px var(--luma-colors-beam-base); }
+.input:focus:not(:focus-visible),
+.select:focus:not(:focus-visible) {
+  outline: 0;
+  box-shadow: var(--focused-outline-shadow);
+}
 
 .selectWrap,
 .passwordWrap { position: relative; display: flex; align-items: center; }
-.select { appearance: none; padding-right: 40px; cursor: pointer; }
-.select option { color: var(--luma-colors-eclipse-base); }
+.select { appearance: none; padding-right: 40px; cursor: pointer; color-scheme: dark; }
 .chevron {
   position: absolute;
   right: 14px;
@@ -93,9 +95,11 @@
   right: 6px;
   min-width: 52px;
   min-height: 44px;
-  border-radius: 9px;
+  border-radius: var(--luma-radius-control);
   color: var(--luma-colors-crater-base);
   font-size: 13px;
+  transition: color var(--transition-duration) ease-out,
+    background-color var(--transition-duration) ease-out;
 }
 .reveal:hover { color: var(--luma-colors-white); background: var(--luma-colors-button-background-dark-secondary-base); }
 
@@ -144,22 +148,12 @@
 }
 .actions p { margin: 0; color: var(--luma-colors-crater-base); font-size: 13px; font-weight: 400; }
 
-.primaryButton,
-.secondaryButton {
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: var(--luma-radius-control);
-  font-size: 15px;
-  transition: background-color var(--transition-duration) ease-out,
-    color var(--transition-duration) ease-out,
-    transform var(--transition-duration) ease-out;
+.primaryButton {
+  composes: buttonPrimary from "../../components/controls.module.css";
 }
-.primaryButton { background: var(--luma-colors-beam-base); color: var(--luma-colors-eclipse-base); }
-.primaryButton:hover { background: var(--luma-colors-button-background-dark-primary-hover); }
-.secondaryButton { background: var(--luma-colors-button-background-dark-secondary-base); color: var(--luma-colors-white); }
-.secondaryButton:hover { background: var(--luma-colors-button-background-dark-secondary-hover); }
-.primaryButton:active,
-.secondaryButton:active { transform: scale(0.98); }
+.secondaryButton {
+  composes: buttonSecondary from "../../components/controls.module.css";
+}
 
 .result {
   display: grid;

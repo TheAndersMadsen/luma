@@ -2,21 +2,58 @@
   composes: statusRetry from "./status.module.css";
 }
 .dialog {
+  position: relative;
   width: min(420px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   box-sizing: border-box;
   overflow-y: auto;
   margin: auto;
-  padding: 36px 28px 28px;
-  border: 1px solid var(--luma-colors-dark-matter-base);
-  border-radius: 24px;
-  background: var(--luma-colors-eclipse-base);
+  padding: 28px;
+  border: 0;
+  border-radius: var(--luma-radius-raised);
+  background: var(--luma-colors-penumbra-base);
   color: var(--luma-colors-solar-base);
-  box-shadow: 0 24px 80px #0008;
+  box-shadow: var(--outline-shadow), var(--menu-drop-shadow);
 }
-.dialog::backdrop { background: #000b; backdrop-filter: blur(6px); }
-.dialog h2 { margin: 0 32px 16px 0; font-size: 34px; font-weight: 300; letter-spacing: -.04em; }
-.dialog p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--luma-colors-crater-base); }
-.close { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; border: 0; border-radius: 50%; color: inherit; background: transparent; font-size: 28px; cursor: pointer; }
-.close:hover { background: #fff1; }
-.close:focus-visible { outline: 2px solid var(--luma-colors-beam-base); outline-offset: 2px; }
+.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.dialog h2 {
+  margin: 0 40px 12px 0;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.dialog p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--luma-colors-crater-base);
+}
+.close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--luma-colors-crater-base);
+  background: transparent;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--transition-duration) ease-out,
+    color var(--transition-duration) ease-out;
+}
+.close:hover {
+  color: var(--luma-colors-white);
+  background: var(--luma-colors-button-background-dark-secondary-base);
+}

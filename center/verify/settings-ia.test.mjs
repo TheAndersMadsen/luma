@@ -51,7 +51,7 @@ test("Services configures and tests Cosmos providers without placing credentials
   assert.match(route, /isSameOriginRequest/);
   assert.match(codexRoute, /isSameOriginRequest/);
   assert.match(testRoute, /isSameOriginRequest/);
-  assert.match(testRoute, /demo-api\/admin\/integrations\/test/);
+  assert.match(testRoute, /\/admin\/integrations\/test/);
   assert.match(css, /\.pairingTimer\s*\{[^}]*place-items:\s*center/s);
   assert.match(
     css,

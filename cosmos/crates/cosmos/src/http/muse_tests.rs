@@ -377,7 +377,7 @@ async fn admin_integrations_saves_redacts_and_validates_muse_pairing() {
         .oneshot(
             Request::builder()
                 .method(Method::PUT)
-                .uri("/demo-api/admin/integrations")
+                .uri("/admin/integrations")
                 .header("content-type", "application/json")
                 .header("authorization", "Bearer test-admin-token")
                 .body(Body::from(
@@ -416,7 +416,7 @@ async fn admin_integrations_saves_redacts_and_validates_muse_pairing() {
         .oneshot(
             Request::builder()
                 .method(Method::PUT)
-                .uri("/demo-api/admin/integrations")
+                .uri("/admin/integrations")
                 .header("content-type", "application/json")
                 .header("authorization", "Bearer test-admin-token")
                 .body(Body::from(
@@ -443,7 +443,7 @@ async fn admin_integrations_saves_redacts_and_validates_muse_pairing() {
         .oneshot(
             Request::builder()
                 .method(Method::PUT)
-                .uri("/demo-api/admin/integrations")
+                .uri("/admin/integrations")
                 .header("content-type", "application/json")
                 .header("authorization", "Bearer test-admin-token")
                 .body(Body::from(

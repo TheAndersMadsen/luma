@@ -215,61 +215,55 @@ fn build_router_with_uploads_and_keys(
         .route("/readyz", get(ready).head(ready));
     let router = if demo_enabled {
         router
-            .route("/demo-api/status", get(demo_status))
-            .route("/demo-api/chat", post(demo_chat))
-            .route("/demo-api/trace", post(demo_trace))
-            .route("/demo-api/trace/stream", post(demo_trace_stream))
-            .route("/demo-api/speech", post(demo_speech))
+            .route("/assistant/status", get(demo_status))
+            .route("/assistant/chat", post(demo_chat))
+            .route("/assistant/trace", post(demo_trace))
+            .route("/assistant/stream", post(demo_trace_stream))
+            .route("/assistant/speech", post(demo_speech))
             // Operator console: enrollment + persistence state, minting a device
             // attestation credential, the bound-device roster. All admin-gated,
             // see `require_admin`. Provisioning in particular hands out a
             // credential that enrolls a device.
-            .route("/demo-api/admin/overview", get(admin_overview))
+            .route("/admin/overview", get(admin_overview))
             .route(
-                "/demo-api/admin/integrations",
+                "/admin/integrations",
                 get(admin_integrations).put(update_integrations),
             )
-            .route("/demo-api/admin/integrations/test", post(test_integration))
+            .route("/admin/integrations/test", post(test_integration))
             .route(
-                "/demo-api/admin/integrations/codex",
+                "/admin/integrations/codex",
                 post(start_codex_login).delete(logout_codex),
             )
             // Luma extension: the owner's MCP tool servers.
-            .route("/demo-api/admin/mcp", get(admin_mcp))
-            .route("/demo-api/admin/mcp/servers", post(save_mcp_server))
+            .route("/admin/mcp", get(admin_mcp))
+            .route("/admin/mcp/servers", post(save_mcp_server))
             .route(
-                "/demo-api/admin/mcp/servers/:id",
+                "/admin/mcp/servers/:id",
                 axum::routing::delete(delete_mcp_server),
             )
+            .route("/admin/mcp/servers/:id/test", post(test_mcp_server))
             .route(
-                "/demo-api/admin/mcp/servers/:id/test",
-                post(test_mcp_server),
-            )
-            .route(
-                "/demo-api/admin/mcp/servers/:id/oauth",
+                "/admin/mcp/servers/:id/oauth",
                 post(start_mcp_sign_in).delete(sign_out_mcp_server),
             )
-            .route("/demo-api/admin/mcp/oauth/finish", post(finish_mcp_sign_in))
-            .route("/demo-api/admin/provision", post(admin_provision))
-            .route("/demo-api/admin/push", post(admin_push))
-            .route("/demo-api/admin/wifi", post(admin_wifi))
+            .route("/admin/mcp/oauth/finish", post(finish_mcp_sign_in))
+            .route("/admin/provision", post(admin_provision))
+            .route("/admin/push", post(admin_push))
+            .route("/admin/wifi", post(admin_wifi))
             .route(
-                "/demo-api/admin/partner-token",
+                "/admin/partner-token",
                 post(admin_partner_token).delete(admin_delete_partner_token),
             )
             .route(
-                "/demo-api/admin/subscription",
+                "/admin/subscription",
                 axum::routing::put(admin_subscription),
             )
-            .route("/demo-api/admin/devices", get(admin_devices))
+            .route("/admin/devices", get(admin_devices))
             .route(
-                "/demo-api/admin/pairings/:device_id",
+                "/admin/pairings/:device_id",
                 axum::routing::delete(admin_release_pairing),
             )
-            .route(
-                "/demo-api/admin/device-status/:device_id",
-                get(admin_device_status),
-            )
+            .route("/admin/device-status/:device_id", get(admin_device_status))
             // Clone addition: a certificate-signed status projection. Nginx
             // exposes only this exact path without browser Basic Auth.
             .route("/device-status/v1/report", post(device_status_report))
@@ -759,7 +753,7 @@ mod tests {
         let response = router(Readiness::default())
             .oneshot(
                 Request::builder()
-                    .uri("/demo-api/status")
+                    .uri("/assistant/status")
                     .body(Body::empty())
                     .expect("request"),
             )
@@ -896,14 +890,14 @@ mod tests {
             uploads: None,
         };
         let app = Router::new()
-            .route("/demo-api/trace/stream", post(demo_trace_stream))
+            .route("/assistant/stream", post(demo_trace_stream))
             .with_state(state);
         let response = app
             .oneshot(
                 Request::builder()
                     .method("POST")
                     .header(header::CONTENT_TYPE, "application/json")
-                    .uri("/demo-api/trace/stream")
+                    .uri("/assistant/stream")
                     .body(Body::from(r#"{"text":"Translate hello to Polish."}"#))
                     .unwrap(),
             )
@@ -948,7 +942,7 @@ mod tests {
                     .method(Method::POST)
                     .header("content-type", "application/json")
                     .header(header::AUTHORIZATION, "Bearer not-a-jwt")
-                    .uri("/demo-api/trace")
+                    .uri("/assistant/trace")
                     .body(Body::from(r#"{"text":"remember the gate code"}"#))
                     .expect("request"),
             )
@@ -1233,7 +1227,7 @@ mod admin_gate_tests {
         let release = |authorization: Option<String>| {
             let mut request = Request::builder()
                 .method(Method::DELETE)
-                .uri("/demo-api/admin/pairings/a1b2c3");
+                .uri("/admin/pairings/a1b2c3");
             if let Some(value) = authorization {
                 request = request.header(header::AUTHORIZATION, value);
             }
@@ -1643,10 +1637,10 @@ pub(super) fn router_for_tests_with_integrations(
     };
     Router::new()
         .route(
-            "/demo-api/admin/integrations",
+            "/admin/integrations",
             get(admin_integrations).put(update_integrations),
         )
-        .route("/demo-api/admin/integrations/test", post(test_integration))
+        .route("/admin/integrations/test", post(test_integration))
         .with_state(state)
 }
 

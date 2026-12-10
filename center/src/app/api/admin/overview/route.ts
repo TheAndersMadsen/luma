@@ -11,7 +11,7 @@ import { parseDeviceEdgeDeclaration } from "@/lib/pin-setup";
 
 /**
  * GET /api/admin/overview, the provisioning summary, proxied from
- * the clone's admin surface (`/demo-api/admin/overview`): enrollment status
+ * Cosmos's admin surface (`/admin/overview`): enrollment status
  * and the provisioned-credential tally. The Pin passcode is
  * each account's own (`/api/account/passcode`) and is not part of it.
  *
@@ -44,7 +44,7 @@ export async function GET() {
     );
   }
   try {
-    const res = await fetch(`${COSMOS_WEBAPI}/demo-api/admin/overview`, {
+    const res = await fetch(`${COSMOS_WEBAPI}/admin/overview`, {
       cache: "no-store",
       signal: cosmosDeadlineSignal(),
       headers: adminAuthHeaders(),

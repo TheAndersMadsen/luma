@@ -45,14 +45,14 @@ test("the operator releases a Pin whichever account holds it", async () => {
   assert.equal(await releasePinPairing(operator, " A1B2C3 "), "released");
   const sent = requests.at(-1);
   assert.equal(sent.method, "DELETE");
-  assert.equal(sent.url, "/demo-api/admin/pairings/a1b2c3");
+  assert.equal(sent.url, "/admin/pairings/a1b2c3");
   assert.equal(sent.headers.authorization, "Bearer admin-secret");
 
   answer = () => ({ status: 200, json: { device_id: "a1b2c3", released: false, account_sub: null } });
   assert.equal(await releasePinPairing(operator, "a1b2c3"), "not-paired");
   answer = () => ({ status: 503, json: { error: "down" } });
   assert.equal(await releasePinPairing(operator, "a1b2c3"), "unavailable");
-  assert.equal(requests.at(-1).url, "/demo-api/admin/pairings/a1b2c3", "no confirmation unless asked");
+  assert.equal(requests.at(-1).url, "/admin/pairings/a1b2c3", "no confirmation unless asked");
 
   const before = requests.length;
   for (const bad of ["", "../devices", "a1b2c3/block", "zz"]) {
@@ -64,13 +64,13 @@ test("the operator releases a Pin whichever account holds it", async () => {
 test("a Pin in block mode is released only with the operator's confirmation", async () => {
   answer = () => ({ status: 409, json: { error: "This Pin is in lost-device block mode." } });
   assert.equal(await releasePinPairing(operator, "a1b2c3"), "blocked");
-  assert.equal(requests.at(-1).url, "/demo-api/admin/pairings/a1b2c3");
+  assert.equal(requests.at(-1).url, "/admin/pairings/a1b2c3");
 
   answer = () => ({ status: 200, json: { device_id: "a1b2c3", released: true, account_sub: "claimer" } });
   assert.equal(await releasePinPairing(operator, "a1b2c3", true), "released");
   const sent = requests.at(-1);
   assert.equal(sent.method, "DELETE");
-  assert.equal(sent.url, "/demo-api/admin/pairings/a1b2c3?confirm_blocked=true");
+  assert.equal(sent.url, "/admin/pairings/a1b2c3?confirm_blocked=true");
 
   const before = requests.length;
   assert.equal(await releasePinPairing(wearer, "a1b2c3", true), "forbidden");
@@ -106,7 +106,7 @@ test("the operator reads the roster Cosmos keeps", async () => {
       { deviceId: "feed", accountSub: "owner", pairedAtEpoch: 3, blocked: null, blockedAtEpoch: null },
     ],
   });
-  assert.equal(requests.at(-1).url, "/demo-api/admin/devices");
+  assert.equal(requests.at(-1).url, "/admin/devices");
   answer = () => ({ status: 500, json: null });
   assert.equal((await operatorPinPairings(operator)).state, "unavailable");
 });

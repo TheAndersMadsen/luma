@@ -34,6 +34,6 @@ test("device-pairing writes require the signed-in wearer's same-origin request",
 });
 
 test("pairing uses the wearer's own Cosmos identity, never the operator token", () => {
-  assert.doesNotMatch(route, /demo-api|adminAuthHeaders|COSMOS_ADMIN|account_sub/u);
+  assert.doesNotMatch(route, /\/admin\/|demo-api|adminAuthHeaders|COSMOS_ADMIN|account_sub/u);
   assert.match(route, /status: 409/u, "a Pin another account holds is a conflict");
 });

@@ -129,7 +129,7 @@ function assignedBridgeStatus(deviceId = DEVICE_ID) {
 function bridgeBoundaryResponse(url, pairings = [{ account_sub: session.sub, device_id: DEVICE_ID }]) {
   const target = String(url);
   if (target.endsWith("/__control/status")) return json(assignedBridgeStatus());
-  if (target.endsWith("/demo-api/admin/devices")) return json({ pairings });
+  if (target.endsWith("/admin/devices")) return json({ pairings });
   return null;
 }
 
@@ -558,7 +558,7 @@ test("bridge binds a signed wearer to the deployment owner and durable Pin roste
   const result = await runSpotifyBridgeAction(session, "status", undefined, fetchMock);
   assert.equal(result.state, "disabled");
   assert.equal(calls.length, 3);
-  const rosterCall = calls.find(({ url }) => url.endsWith("/demo-api/admin/devices"));
+  const rosterCall = calls.find(({ url }) => url.endsWith("/admin/devices"));
   const adapterCall = calls.find(({ url }) => url.endsWith("/api/spotify/status"));
   assert.ok(rosterCall);
   assert.ok(adapterCall);
