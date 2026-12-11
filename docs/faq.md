@@ -79,6 +79,21 @@ to swap the battery booster without entering the passcode again.
 
 </details>
 
+<details>
+<summary><strong>Why does my Pin get warm when the display is on?</strong></summary>
+
+The Laser Ink display runs the laser projector, the camera, and hand tracking
+together. Hand tracking finds your palm and reads your gestures, and it stops a
+few seconds after the display goes away. Humane built the projector for short
+looks, and the Pin warns you and turns the display off when it gets too warm.
+Luma keeps those limits.
+
+Luma removes one avoidable load. The stock music screen redrew its progress
+wheel ten times a second during playback; Luma redraws it once a second, when
+the elapsed time changes.
+
+</details>
+
 ## Can an AI coding assistant install it for me?
 
 Yes. If you use Claude Code, Codex, or a similar tool, give it the prompt below.
