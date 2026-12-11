@@ -5,6 +5,7 @@ import { youtubeCredentialsSchema } from "./musicCredentials";
 import { FormatUtils, Innertube, YTNodes } from "youtubei.js";
 import { MusicAccountError, readMusicAccountRecord, updateMusicAccountRecord } from "./musicAccounts";
 import type { YoutubeOAuthCredentials } from "./musicCredentials";
+import { logError } from "./log";
 import { deviceMusicProviderFetch } from "./spotifyBridge";
 import { configureYoutubePlayerEvaluator } from "./youtubePlayerEvaluator";
 import { youtubeContentProofToken } from "./youtubePoToken";
@@ -36,8 +37,9 @@ const MAX_CACHED_PLAYERS = 4;
 /**
  * Bounded in-memory cache for parsed YouTube `Player` data, keyed by YouTube's
  * immutable `player_id` (checked via the ~1 KiB `/iframe_api` on every call).
- * Avoids re-downloading ~2.8 MiB `base.js` through Pin egress and re-parsing it
- * on every track playback (~5 s saved per song), while keeping sessions fresh.
+ * Avoids re-downloading the ~3 MiB `base.js` ([`playbackYoutubeFetchUsing`]
+ * fetches it from this server) and re-parsing it on every track playback,
+ * while keeping sessions fresh.
  */
 type YoutubeCache = NonNullable<NonNullable<Parameters<typeof Innertube.create>[0]>["cache"]>;
 
@@ -205,7 +207,7 @@ function composedFetchSignal(
 async function readYoutubeResponseBytes(
   response: Response,
   signal?: AbortSignal,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   if (!response.body) return new Uint8Array();
   signal?.throwIfAborted();
   const reader = response.body.getReader();
@@ -287,6 +289,69 @@ export function adBlockingYoutubeFetchUsing(
 }
 
 export const adBlockingYoutubeFetch = adBlockingYoutubeFetchUsing(fetch);
+
+/**
+ * The player script youtubei.js deciphers stream URLs with
+ * (`Player.create`: `https://www.youtube.com/s/player/{id}/player_es6.vflset/en_US/base.js`).
+ */
+const YOUTUBE_PLAYER_SCRIPT_PATH =
+  /^\/s\/player\/[0-9A-Za-z_-]{1,32}\/[0-9A-Za-z_]{1,64}\.vflset\/[A-Za-z_]{2,16}\/base\.js$/u;
+
+function isYoutubePlayerScriptRequest(input: string | URL | Request, init?: RequestInit): boolean {
+  const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+  let url: URL;
+  try {
+    url = requestUrl(input);
+  } catch {
+    return false;
+  }
+  return (
+    method.toUpperCase() === "GET" &&
+    url.protocol === "https:" &&
+    url.hostname === "www.youtube.com" &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    YOUTUBE_PLAYER_SCRIPT_PATH.test(url.pathname)
+  );
+}
+
+/**
+ * Playback's provider fetch: the player script from this server, everything
+ * else through the Pin.
+ *
+ * The player request (`/youtubei/v1/player`) and the integrity calls must leave
+ * from the Pin's address: YouTube refuses them from a VPS, and the stream URLs
+ * it answers with are bound to the address that asked. The player script is a
+ * static file, the same for every client, and YouTube serves it to this server
+ * (about 3 MiB in 40 ms from production). Through the Pin it crossed the Pin's
+ * uplink base64-encoded, and on a slow connection it outlived the bridge's
+ * 30-second request limit (`pin/bridge` `REQUEST_TIMEOUT`). The player cache is
+ * in memory, so after every restart each playback fetched it again, failed,
+ * and the Pin said "Music is unavailable".
+ */
+export function playbackYoutubeFetchUsing(
+  pinFetch: typeof fetch,
+  serverFetch: typeof fetch = fetch,
+): typeof fetch {
+  return async (input, init) => {
+    if (!isYoutubePlayerScriptRequest(input, init)) return pinFetch(input, init);
+    const signal = init?.signal ?? undefined;
+    const response = await serverFetch(input, { ...init, cache: "no-store" });
+    // The Pin path bounded this body; keep a bound here too.
+    const bytes = await readYoutubeResponseBytes(response, signal);
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    headers.delete("content-encoding");
+    return new Response(bytes, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  };
+}
 
 /**
  * The shared anonymous catalog client outlives any one lookup, so it cannot
@@ -1110,7 +1175,10 @@ export async function youtubeMusicStreamUrl(
       ? AbortSignal.any([signal, siblingController.signal])
       : siblingController.signal;
     try {
-      const playbackFetch = adBlockingYoutubeFetchUsing(deviceMusicProviderFetch, playbackSignal);
+      const playbackFetch = adBlockingYoutubeFetchUsing(
+        playbackYoutubeFetchUsing(deviceMusicProviderFetch),
+        playbackSignal,
+      );
       let usedCachedPlayer = false;
       const trackingCache: YoutubeCache = {
         cache_dir: youtubePlayerCache.cache_dir,
@@ -1149,9 +1217,25 @@ export async function youtubeMusicStreamUrl(
       siblingController.abort();
     }
   } catch (error) {
-    if (error instanceof YoutubeMusicError || error instanceof MusicAccountError) throw error;
-    throw new YoutubeMusicError("YouTube Music audio could not be resolved.");
+    throw youtubePlaybackFailure(error);
   }
+}
+
+/**
+ * What a failed playback answers. A typed refusal already says what happened
+ * and passes through. Anything else becomes the generic 503 the Pin speaks as
+ * "Music is unavailable", so its cause is logged here or it is seen nowhere:
+ * the class and code only, never a message, which may carry a track or URL.
+ */
+export function youtubePlaybackFailure(error: unknown): Error {
+  if (error instanceof YoutubeMusicError || error instanceof MusicAccountError) return error;
+  const name = error instanceof Error || error instanceof DOMException ? error.name : typeof error;
+  const code = (error as { code?: unknown } | null)?.code;
+  logError(
+    "music gateway: YouTube Music playback could not resolve audio",
+    typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/u.test(code) ? `${name} [${code}]` : name,
+  );
+  return new YoutubeMusicError("YouTube Music audio could not be resolved.");
 }
 
 export async function resolveYoutubeAudioStream(

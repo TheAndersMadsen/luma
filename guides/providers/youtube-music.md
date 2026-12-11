@@ -124,6 +124,8 @@ Checked October 2026:
 - Public player-resolution requests and the selected audio stream leave through
   the Pin's active network without the Google account credentials. Luma sends
   the resulting opaque local stream to the stock player.
+- Center downloads YouTube's public player script itself. It is the same static
+  file for every client and carries nothing about the wearer.
 - Cosmos stores the selected provider separately so Center knows the wearer's
   preference; **Save** also sends that choice and a gateway credential to the
   paired Pin.
@@ -147,10 +149,16 @@ accounts.
 
 ### Search works but a track will not play
 
-Test a public, ordinary-length song. Private uploads, age-restricted media,
+The Pin says "Music is unavailable. Check your music service in Center." Test a
+public, ordinary-length song. Private uploads, age-restricted media,
 subscription-only media, and tracks longer than 30 minutes are outside Luma's
 playback contract. Also confirm the Pin is online: catalog search runs in
 Center, while player resolution and audio use the Pin's connection.
+
+On the server, `docker logs luma-center-1` names the cause on a line starting
+`music gateway: YouTube Music playback could not resolve audio`. For example,
+`SpotifyBridgeError [adapter_unavailable]` means Center could not reach the Pin
+through its bridge.
 
 ### The Pin still uses Spotify or TIDAL
 
