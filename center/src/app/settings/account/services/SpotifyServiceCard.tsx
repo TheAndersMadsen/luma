@@ -596,9 +596,10 @@ export function SpotifyServiceCard({
       setMessage(success);
     } catch (cause) {
       if (request.isCurrent()) {
-        if (request.timedOut()) setError("Spotify took too long to respond.");
+        const subjectLabel = nextAction === "saving" && !spotifySelected ? "Your Pin" : "Spotify";
+        if (request.timedOut()) setError(`${subjectLabel} took too long to respond.`);
         else if (!request.controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Spotify couldn’t be reached.");
+          setError(cause instanceof Error ? cause.message : `${subjectLabel} couldn’t be reached.`);
         }
       }
     } finally {
@@ -959,7 +960,10 @@ export function SpotifyServiceCard({
                         {status.providers?.youtube_music.state === "connected" ? (
                           <button type="button" className={styles.dangerButton} disabled={busy} onClick={() => void providerAction("youtube_music", "DELETE")}>Disconnect</button>
                         ) : status.providers?.youtube_music.state === "pairing" ? (
-                          <button type="button" className={styles.quietButton} disabled>Waiting for sign-in…</button>
+                          <>
+                            <button type="button" className={styles.quietButton} disabled>Waiting for sign-in…</button>
+                            <button type="button" className={styles.quietButton} disabled={busy} onClick={() => void providerAction("youtube_music", "DELETE")}>Cancel</button>
+                          </>
                         ) : (
                           <button type="button" className={styles.primaryButton} disabled={busy} onClick={() => void providerAction("youtube_music", "POST")}>{action === "connecting_provider" ? "Starting…" : "Connect YouTube Music"}</button>
                         )}

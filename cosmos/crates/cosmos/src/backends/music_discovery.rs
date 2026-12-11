@@ -682,10 +682,13 @@ fn fold_diacritic(character: char) -> char {
 }
 
 fn normalized(value: &str) -> String {
-    // Collapse apostrophes inside words ("God's" -> "Gods") and dotted
-    // single-letter initialisms ("D.R.E." -> "DRE") before splitting so
-    // catalog punctuation variants match the official title cleanly.
-    let collapsed = collapse_dotted_initialisms(value);
+    // Collapse apostrophes inside words ("God's" -> "Gods"), dotted
+    // single-letter initialisms ("D.R.E." -> "DRE"), and spaced conjunction
+    // symbols ("Simon & Garfunkel" / "Florence + The Machine" -> "... and ...")
+    // before splitting so catalog punctuation variants match cleanly.
+    let collapsed = collapse_dotted_initialisms(value)
+        .replace(" & ", " and ")
+        .replace(" + ", " and ");
     collapsed
         .chars()
         .flat_map(char::to_lowercase)
@@ -744,8 +747,8 @@ fn collapse_dotted_initialisms(value: &str) -> String {
 /// Whether a parenthetical, bracketed, or dashed catalog qualifier is a benign
 /// studio/release tag rather than an alternate recording (never strip remixes,
 /// live sets, karaoke, instrumental, acoustic, or cover versions).
-fn is_benign_edition_tag(tag: &str) -> bool {
-    let tag = normalized(tag);
+fn is_benign_edition_segment(segment: &str) -> bool {
+    let tag = normalized(segment);
     if tag.is_empty() {
         return true;
     }
@@ -753,12 +756,10 @@ fn is_benign_edition_tag(tag: &str) -> bool {
     if words.is_empty() {
         return true;
     }
-    if matches!(words[0], "feat" | "featuring" | "ft" | "with") {
-        return true;
-    }
-    let disallowed = [
+    const DISALLOWED_WORDS: &[&str] = &[
         "remix",
         "live",
+        "concert",
         "karaoke",
         "instrumental",
         "acoustic",
@@ -774,9 +775,23 @@ fn is_benign_edition_tag(tag: &str) -> bool {
         "acapella",
         "cappella",
         "reprise",
+        "parody",
     ];
-    if words.iter().any(|word| disallowed.contains(word)) {
+    if words.iter().any(|word| DISALLOWED_WORDS.contains(word)) {
         return false;
+    }
+    if matches!(words[0], "feat" | "featuring" | "ft" | "with") {
+        return true;
+    }
+    // Soundtrack / vault release qualifiers such as `[From The Motion Picture "Barbie"]`
+    // or `[From The Vault]` still identify the official studio track (disallowed live/
+    // concert/remix words were already rejected above).
+    if words[0] == "from" && words.len() >= 2 {
+        return true;
+    }
+    // Re-recorded artist-owned studio editions (e.g. `(Taylor's Version)`).
+    if words == ["taylors", "version"] {
+        return true;
     }
     const ALLOWED_WORDS: &[&str] = &[
         "remaster",
@@ -818,6 +833,14 @@ fn is_benign_edition_tag(tag: &str) -> bool {
                 && word.bytes().all(|b| b.is_ascii_digit())
                 && (1900..=2100).contains(&word.parse::<u16>().unwrap_or(0)))
     })
+}
+
+fn is_benign_edition_tag(tag: &str) -> bool {
+    let mut parts = vec![tag];
+    for sep in [" - ", " – ", " — ", "; "] {
+        parts = parts.into_iter().flat_map(|part| part.split(sep)).collect();
+    }
+    parts.into_iter().all(is_benign_edition_segment)
 }
 
 fn strip_benign_title_suffixes(value: &str) -> String {
@@ -928,34 +951,48 @@ fn grounded_provider_artist(
     provider_title: &str,
     provider_artists: &[String],
 ) -> Option<String> {
-    let cleaned_artists: Vec<(String, String)> = provider_artists
+    let cleaned_artists: Vec<(String, String, Vec<String>)> = provider_artists
         .iter()
         .map(|artist| {
             let clean = clean_provider_artist(artist);
             let norm = normalized(&clean);
-            (clean, norm)
+            let parts = artist_credit_parts(&clean);
+            (clean, norm, parts)
         })
         .collect();
     let expected_normalized = normalized(expected);
-    if let Some((clean, _)) = cleaned_artists
+    if let Some((clean, _, _)) = cleaned_artists
         .iter()
-        .find(|(_, norm)| norm == &expected_normalized)
+        .find(|(_, norm, _)| norm == &expected_normalized)
     {
         return Some(clean.clone());
     }
     let credits = artist_credit_parts(expected);
+    if credits.len() == 1 {
+        if let Some((clean, _, _)) = cleaned_artists
+            .iter()
+            .find(|(_, _, parts)| parts.iter().any(|part| part == &credits[0]))
+        {
+            return Some(clean.clone());
+        }
+        return None;
+    }
     if credits.len() < 2 {
         return None;
     }
     let primary_match = cleaned_artists
         .iter()
-        .find(|(_, norm)| norm == &credits[0])
-        .map(|(clean, _)| clean.clone())?;
+        .find(|(_, norm, parts)| {
+            norm == &credits[0] || parts.iter().any(|part| part == &credits[0])
+        })
+        .map(|(clean, _, _)| clean.clone())?;
     let title = normalized(provider_title);
     credits[1..]
         .iter()
         .all(|credit| {
-            cleaned_artists.iter().any(|(_, norm)| norm == credit)
+            cleaned_artists
+                .iter()
+                .any(|(_, norm, parts)| norm == credit || parts.iter().any(|part| part == credit))
                 || contains_normalized_phrase(&title, credit)
         })
         .then_some(primary_match)
@@ -1147,6 +1184,55 @@ mod discovery_grounding_tests {
                 &["Loe Shimmy", "Drake", "Travis Scott"][..],
                 "Drake",
             ),
+            (
+                "What Was I Made For?",
+                "Billie Eilish",
+                "What Was I Made For? [From The Motion Picture \"Barbie\"]",
+                &["Billie Eilish"][..],
+                "Billie Eilish",
+            ),
+            (
+                "All Too Well",
+                "Taylor Swift",
+                "All Too Well (Taylor's Version)",
+                &["Taylor Swift"][..],
+                "Taylor Swift",
+            ),
+            (
+                "Young, Wild and Free",
+                "Snoop Dogg",
+                "Young, Wild & Free (feat. Bruno Mars)",
+                &["Snoop Dogg", "Wiz Khalifa"][..],
+                "Snoop Dogg",
+            ),
+            (
+                "The Sound of Silence",
+                "Simon and Garfunkel",
+                "The Sound of Silence",
+                &["Simon & Garfunkel"][..],
+                "Simon & Garfunkel",
+            ),
+            (
+                "Dog Days Are Over",
+                "Florence and the Machine",
+                "Dog Days Are Over",
+                &["Florence + The Machine"][..],
+                "Florence + The Machine",
+            ),
+            (
+                "Under Pressure",
+                "Queen and David Bowie",
+                "Under Pressure",
+                &["Queen & David Bowie"][..],
+                "Queen & David Bowie",
+            ),
+            (
+                "Get Lucky",
+                "Daft Punk",
+                "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+                &["Daft Punk", "Pharrell Williams", "Nile Rodgers"][..],
+                "Daft Punk",
+            ),
         ];
 
         for (req_title, req_artist, cat_title, cat_artists, expected_artist) in cases {
@@ -1170,6 +1256,8 @@ mod discovery_grounding_tests {
             "Bohemian Rhapsody (Instrumental)",
             "Bohemian Rhapsody (Club Remix)",
             "Bohemian Rhapsody (Acoustic Cover)",
+            "Bohemian Rhapsody [From The Live Concert]",
+            "Bohemian Rhapsody (Radio Edit - Acoustic)",
             "Don't Stop Me Now",
         ] {
             let result = grounded_candidate(

@@ -96,3 +96,38 @@ for (const payload of [
     expect(screen.queryByText("Spotify is ready on your Pin.")).not.toBeInTheDocument();
   });
 }
+
+it("lets the wearer cancel an in-progress YouTube Music pairing instead of stranding the button", async () => {
+  // Failure mode: once YouTube device-code pairing starts, the only button is
+  // disabled ("Waiting for sign-in...") for 30 minutes with no way to cancel.
+  let cancelled = false;
+  const pairingStatus = {
+    ...readyStatus,
+    active_provider: "youtube_music",
+    providers: {
+      ...readyStatus.providers,
+      youtube_music: {
+        configured: true,
+        state: "pairing",
+        device_code: {
+          user_code: "ABCD-EFGH",
+          verification_url: "https://www.google.com/device",
+          expires_at: Date.now() + 300_000,
+        },
+        ad_filtering: "pear_newpipe",
+      },
+    },
+  };
+  vi.stubGlobal("fetch", vi.fn(async (input, init) => {
+    if (String(input) === "/api/settings/services/music/youtube" && init?.method === "DELETE") {
+      cancelled = true;
+      return Response.json({ ok: true });
+    }
+    return Response.json(cancelled ? readyStatus : pairingStatus);
+  }));
+
+  render(<SpotifyServiceCard />);
+  const cancelButton = await screen.findByRole("button", { name: "Cancel" });
+  fireEvent.click(cancelButton);
+  await waitFor(() => expect(cancelled).toBe(true));
+});

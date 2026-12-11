@@ -1231,3 +1231,42 @@ fn spotify_search_query_quotes_multi_word_fields_and_deduplicates_top_hits_artis
         r#"genre:"hip hop""#
     );
 }
+
+#[tokio::test]
+async fn spotify_web_api_401_invalidates_stale_session_for_reconnect() {
+    // Failure mode: Spotify's Web API rejects a stale login5 bearer with HTTP
+    // 401 while the librespot AP session still reports !is_invalid(), wedging
+    // every subsequent query in 503 until restart.
+    let server = spawn_test_http(
+        Router::new().route("/v1/search", get(|| async { StatusCode::UNAUTHORIZED })),
+    )
+    .await;
+    let directory = tempfile::tempdir().unwrap();
+    let service = SpotifyService::new(
+        MusicConfig::default(),
+        enabled_spotify_settings(),
+        &directory.path().join("config.toml"),
+        "127.0.0.1:8080".parse().unwrap(),
+        Client::builder().no_proxy().build().unwrap(),
+        EsimBridge::start(),
+        Database::open(directory.path().join("activity.sqlite")).unwrap(),
+    )
+    .await;
+    let session = Session::new(SessionConfig::default(), None);
+    *service.inner.runtime.lock().await = ready_runtime(session.clone());
+    assert!(service.inner.runtime.lock().await.session.is_some());
+
+    let result = service
+        .api_json(
+            service
+                .inner
+                .http
+                .get(format!("{}/v1/search", server.origin)),
+        )
+        .await;
+    assert!(matches!(result, Err(SpotifyError::Unavailable)));
+    assert!(
+        service.inner.runtime.lock().await.session.is_none(),
+        "HTTP 401 from Spotify Web API must clear the stale cached session so the next call reconnects"
+    );
+}

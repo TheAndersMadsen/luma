@@ -319,31 +319,49 @@ function proofWorker(fetchImpl: typeof fetch): ProofWorker {
   return worker;
 }
 
+function mintWithWorker(
+  worker: ProofWorker,
+  videoId: string,
+  signal: AbortSignal,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const id = ++nextRequest;
+    const onAbort = () => closeWorker(worker, signal.reason);
+    const finish = (operation: () => void) => {
+      signal.removeEventListener("abort", onAbort);
+      worker.request = undefined;
+      if (worker.expiresAt <= Date.now()) closeWorker(worker, new Error("YouTube proof session expired"));
+      operation();
+    };
+    worker.request = { id, signal, networkRequests: 0, fetching: false, resolve: (token) => finish(() => resolve(token)), reject: (error) => finish(() => reject(error)) };
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      worker.channel.write(JSON.stringify({ type: "mint", id, videoId }) + "\n", (error) => {
+        if (error && worker.request?.id === id) closeWorker(worker, new Error("YouTube proof evaluator could not receive input"));
+      });
+    } catch {
+      closeWorker(worker, new Error("YouTube proof evaluator could not receive input"));
+    }
+  });
+}
+
 export async function youtubeContentProofToken(videoId: string, fetchImpl: typeof fetch, callerSignal?: AbortSignal): Promise<string> {
   if (!/^[A-Za-z0-9_-]{11}$/u.test(videoId)) throw new Error("YouTube proof content binding was invalid");
   const timeout = AbortSignal.timeout(PROOF_OPERATION_TIMEOUT_MS);
   const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
-  return serialized(() => {
+  return serialized(async () => {
     signal.throwIfAborted();
+    const reused = Boolean(cachedWorker && cachedWorker.fetch === fetchImpl && cachedWorker.expiresAt > Date.now());
     const worker = proofWorker(fetchImpl);
-    return new Promise<string>((resolve, reject) => {
-      const id = ++nextRequest;
-      const onAbort = () => closeWorker(worker, signal.reason);
-      const finish = (operation: () => void) => {
-        signal.removeEventListener("abort", onAbort);
-        worker.request = undefined;
-        if (worker.expiresAt <= Date.now()) closeWorker(worker, new Error("YouTube proof session expired"));
-        operation();
-      };
-      worker.request = { id, signal, networkRequests: 0, fetching: false, resolve: (token) => finish(() => resolve(token)), reject: (error) => finish(() => reject(error)) };
-      signal.addEventListener("abort", onAbort, { once: true });
-      try {
-        worker.channel.write(JSON.stringify({ type: "mint", id, videoId }) + "\n", (error) => {
-          if (error && worker.request?.id === id) closeWorker(worker, new Error("YouTube proof evaluator could not receive input"));
-        });
-      } catch {
-        closeWorker(worker, new Error("YouTube proof evaluator could not receive input"));
-      }
-    });
+    try {
+      return await mintWithWorker(worker, videoId, signal);
+    } catch (error) {
+      // A cached proof worker can lose its idle TCP socket or BotGuard session
+      // between tracks. Retry once with a fresh worker while budget remains;
+      // fresh worker failures propagate immediately without hiding outages.
+      if (!reused || signal.aborted) throw error;
+      const fresh = proofWorker(fetchImpl);
+      return await mintWithWorker(fresh, videoId, signal);
+    }
   }, signal);
 }

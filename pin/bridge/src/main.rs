@@ -42,7 +42,7 @@ const ALPN: &[u8] = b"penumbra-center";
 /// envelope adds a little more, so allow generous headroom.
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_SPOTIFY_SETTINGS_BODY_BYTES: usize = 512;
+const MAX_SPOTIFY_SETTINGS_BODY_BYTES: usize = 1024;
 const MAX_SPOTIFY_SEARCH_QUERY_BYTES: usize = 256;
 const MAX_MUSIC_EGRESS_BODY_BYTES: usize = 1024 * 1024;
 const MAX_TICKET_BYTES: usize = 16 * 1024;
@@ -185,12 +185,24 @@ impl BridgeState {
             .await
             .clone()
             .ok_or("the bridge has not been paired with a Pin")?;
-        if let Some(connection) = self.connection.lock().await.as_ref() {
-            return Ok(connection.clone());
+        {
+            let mut cached = self.connection.lock().await;
+            if let Some(connection) = cached.as_ref() {
+                if connection.close_reason().is_none() {
+                    return Ok(connection.clone());
+                }
+                *cached = None;
+            }
         }
         let _dialing = assignment.dial.lock().await;
-        if let Some(connection) = self.connection.lock().await.as_ref() {
-            return Ok(connection.clone());
+        {
+            let mut cached = self.connection.lock().await;
+            if let Some(connection) = cached.as_ref() {
+                if connection.close_reason().is_none() {
+                    return Ok(connection.clone());
+                }
+                *cached = None;
+            }
         }
 
         info!("connecting to Pin via iroh...");
@@ -362,7 +374,11 @@ async fn control_status(State(state): State<Arc<BridgeState>>, headers: HeaderMa
     let connected = state
         .connection
         .try_lock()
-        .map(|connection| connection.is_some())
+        .map(|connection| {
+            connection
+                .as_ref()
+                .is_some_and(|conn| conn.close_reason().is_none())
+        })
         .unwrap_or(false);
     Json(serde_json::json!({
         "schema_version": ASSIGNMENT_SCHEMA_VERSION,
@@ -1306,5 +1322,61 @@ mod tests {
             &headers,
             0,
         ));
+    }
+
+    #[test]
+    fn settings_body_limit_matches_spotify_adapter_gateway_payload_budget() {
+        // Failure mode: switching to YouTube Music/TIDAL with a 48-char UTF-8
+        // device name + gateway URL + token exceeds 512 bytes while adapter.mjs
+        // allows 1024 bytes.
+        let mut json_headers = HeaderMap::new();
+        json_headers.insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("application/json"),
+        );
+        assert!(reviewed_route_allowed(
+            &Method::PUT,
+            &Uri::from_static("/api/spotify/settings"),
+            &json_headers,
+            1024,
+        ));
+        assert!(!reviewed_route_allowed(
+            &Method::PUT,
+            &Uri::from_static("/api/spotify/settings"),
+            &json_headers,
+            1025,
+        ));
+    }
+
+    #[tokio::test]
+    async fn shared_connection_discards_closed_cached_quic_connection_and_redials() {
+        // Failure mode: an idle QUIC connection closed by the Pin or relay stays
+        // cached and wastes attempt 1 of with_reconnect_retry instead of redialing.
+        let directory = temporary_directory();
+        let (state, remote) = control_test_state(&directory).await;
+        *state.target.write().await =
+            Some(BridgeTarget::new("2c2a00010000abcd".into(), remote.addr()));
+        let (first_client, first_server) =
+            tokio::join!(state.endpoint.connect(remote.addr(), ALPN), async {
+                remote.accept().await.unwrap().await
+            },);
+        let first_client = first_client.unwrap();
+        let first_server = first_server.unwrap();
+        let first_id = first_client.stable_id();
+        *state.connection.lock().await = Some(first_client.clone());
+        first_server.close(0u32.into(), b"pin slept");
+        first_client.closed().await;
+
+        let accept_second = tokio::spawn(async move { remote.accept().await.unwrap().await });
+        let fresh = state.shared_connection().await.unwrap();
+        let second_server = accept_second.await.unwrap().unwrap();
+        assert_ne!(
+            fresh.stable_id(),
+            first_id,
+            "shared_connection must discard a closed cached QUIC connection and redial"
+        );
+        second_server.close(0u32.into(), b"done");
+        state.endpoint.close().await;
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

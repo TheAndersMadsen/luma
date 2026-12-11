@@ -10,6 +10,9 @@ const API_ORIGIN = "https://openapi.tidal.com";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_TOKEN_RESPONSE_BYTES = 128 * 1024;
 const TIDAL_REQUEST_TIMEOUT_MS = 15_000;
+const STOCK_MAX_TRACK_DURATION_MS = 30 * 60 * 1_000;
+const STOCK_MAX_ARTISTS_PER_TRACK = 16;
+const TIDAL_PLAYBACK_FORMATS = ["AACLC", "HEAACV1", "FLAC"] as const;
 const DEFAULT_SCOPES = "user.read collection.read collection.write search.read playback";
 const sessionEpochs = new Map<string, number>();
 type TidalRefreshFlight = {
@@ -566,6 +569,7 @@ async function tidalApi(
     // A 403 is TIDAL refusing this request (scope, subscription, region), not
     // a lost sign-in, so it must not tell the owner to reconnect.
     if (response.status === 403) throw new TidalMusicError("TIDAL refused that request.", 403);
+    if (response.status === 404) throw new TidalMusicError("TIDAL could not find that item.", 404);
     if (response.status === 429) throw new TidalMusicError("TIDAL is busy. Try again shortly.", 429);
     throw new TidalMusicError("TIDAL could not complete that request.", 502);
   }
@@ -647,13 +651,15 @@ function tracksFromDocument(value: unknown, limit: number): MusicTrack[] {
           },
         );
       };
+      const durationMs = isoDurationMs(attributes.duration);
+      if (durationMs > STOCK_MAX_TRACK_DURATION_MS) return [];
       return [
         {
           id: `tidal:${item.id}`,
           title: attributes.title!.trim(),
-          artists: names("artists"),
+          artists: names("artists").slice(0, STOCK_MAX_ARTISTS_PER_TRACK),
           album: names("albums")[0] ?? "",
-          duration_ms: isoDurationMs(attributes.duration),
+          duration_ms: durationMs,
           track_number: attributes.trackNumber ?? 0,
           disc_number: attributes.volumeNumber ?? 0,
           explicit: attributes.explicit === true,
@@ -778,10 +784,14 @@ async function relationshipTracks(
   countryCode: string,
   limit: number,
   signal?: AbortSignal,
+  omitCountryCode = false,
 ): Promise<MusicTrack[]> {
   // Artist tracks require collapseBy. NONE preserves every catalog item.
   // https://tidal-music.github.io/tidal-api-reference/tidal-api-oas.json
-  const queryPath = catalogPath(path, countryCode, includedRelationship) +
+  const basePath = omitCountryCode
+    ? `${path}?${new URLSearchParams({ include: includedRelationship }).toString()}`
+    : catalogPath(path, countryCode, includedRelationship);
+  const queryPath = basePath +
     (path.startsWith("artists/") && includedRelationship === "tracks" ? "&collapseBy=NONE" : "");
   const relationship = await tidalApi(
     subject,
@@ -891,6 +901,8 @@ export async function queryTidal(
       countryCode,
       limit,
       signal,
+      // Official OpenAPI v2: /tracks/{id}/relationships/radio accepts no countryCode.
+      request.kind === "radio",
     );
   }
   if (request.kind === "album_id" && request.primary) {
@@ -939,24 +951,41 @@ export async function queryTidal(
             }
           : null;
   if (collection) {
-    const [id] = await searchResourceIds(
+    const ids = await searchResourceIds(
       subject,
       query,
       collection.type,
       collection.type,
       countryCode,
-      1,
+      collection.type === "artists" ? 1 : 2,
       signal,
     );
-    if (!id) return [];
-    return relationshipTracks(
+    for (const id of ids) {
+      signal?.throwIfAborted();
+      const tracks = await relationshipTracks(
+        subject,
+        `${collection.endpoint}/${encodeURIComponent(id)}/relationships/${collection.relationship}`,
+        collection.relationship,
+        countryCode,
+        limit,
+        signal,
+      );
+      if (tracks.length > 0) return tracks;
+    }
+    if (collection.type === "albums") return [];
+    // Fall back to direct track search when an artist or playlist lookup
+    // returns empty so Pin playback requests do not silently fail.
+    signal?.throwIfAborted();
+    const fallbackIds = await searchResourceIds(
       subject,
-      `${collection.endpoint}/${encodeURIComponent(id)}/relationships/${collection.relationship}`,
-      collection.relationship,
+      query,
+      "tracks",
+      "tracks",
       countryCode,
       limit,
       signal,
     );
+    return tracksByIds(subject, fallbackIds, countryCode, limit, signal);
   }
 
   const relationship =
@@ -1000,12 +1029,26 @@ export async function tidalStreamUrl(
   id: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  const body = await tidalApi(
-    subject,
-    `trackFiles/${encodeURIComponent(tidalId(id))}?formats=AACLC&usage=PLAYBACK`,
-    undefined,
-    signal,
-  );
+  const encodedId = encodeURIComponent(tidalId(id));
+  let body: unknown;
+  for (let index = 0; index < TIDAL_PLAYBACK_FORMATS.length; index += 1) {
+    const format = TIDAL_PLAYBACK_FORMATS[index];
+    try {
+      body = await tidalApi(
+        subject,
+        `trackFiles/${encodedId}?formats=${format}&usage=PLAYBACK`,
+        undefined,
+        signal,
+      );
+      break;
+    } catch (error) {
+      const isFormatMiss =
+        error instanceof TidalMusicError && error.status === 404;
+      if (!isFormatMiss || index === TIDAL_PLAYBACK_FORMATS.length - 1 || signal?.aborted) {
+        throw error;
+      }
+    }
+  }
   const parsed = trackFileSchema.safeParse(body);
   if (!parsed.success)
     throw new TidalMusicError(
