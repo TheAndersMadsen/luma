@@ -15,6 +15,7 @@ import {
   getManagedPackageStatusText,
   getManagedPackageStatusTone,
   hasProblematicManagedPackageState,
+  isRetainedInstaller,
 } from "./managedPackages";
 import { PackageServiceNotReadyError } from "@/lib/pin-device/adb/systemInstaller";
 import { AdbDeviceStepTimeoutError } from "@/lib/pin-device/adb";
@@ -464,7 +465,9 @@ function getCompactPackageValue(pkg: ManagedPackageVersionSnapshot) {
     pkg.installed,
   );
   const status = getManagedPackageStatusText(pkg);
-  const upToDate = !hasProblematicManagedPackageState(pkg) && pkg.versionComparison === "equal";
+  const upToDate =
+    !hasProblematicManagedPackageState(pkg) &&
+    (pkg.versionComparison === "equal" || isRetainedInstaller(pkg));
   const showTargetSuffix =
     status !== "" && !upToDate && pkg.targetVersion !== "unknown";
   const targetSuffix = showTargetSuffix ? ` → ${pkg.targetVersion}` : "";

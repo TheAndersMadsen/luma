@@ -2,7 +2,25 @@ import type {
   InstallInspectionResult,
   ManagedPackageVersionSnapshot,
 } from "../domain/inspection";
+import { PIN_RELEASE_SIGNER_IDENTITY } from "../domain/migrationDecision";
 import type { ManagedPackageRole } from "../domain/types";
+
+/**
+ * A Device Installer a routine update keeps on purpose: installed, working,
+ * signed with Luma's release key, and older than the release. Only the other
+ * three apps move with a release (`deriveInstallActionState`), so its version
+ * is not an update anyone can apply, and Pin setup counts it as satisfied
+ * (`installerState: "retained"`).
+ */
+export function isRetainedInstaller(pkg: ManagedPackageVersionSnapshot): boolean {
+  return (
+    pkg.role === "installer" &&
+    pkg.installed &&
+    pkg.healthy &&
+    pkg.signerIdentity === PIN_RELEASE_SIGNER_IDENTITY &&
+    pkg.versionComparison === "older"
+  );
+}
 
 export const MANAGED_PACKAGE_ROLE_ORDER: readonly ManagedPackageRole[] = [
   "installer",
@@ -63,6 +81,10 @@ export function getManagedPackageStatusText(
     return "Data carry-over unverified";
   }
 
+  if (isRetainedInstaller(pkg)) {
+    return "Up to date";
+  }
+
   if (pkg.versionComparison === "older") {
     return "Update available";
   }
@@ -89,7 +111,7 @@ export function getManagedPackageStatusTone(
     return "warning";
   }
 
-  if (pkg.installed && pkg.healthy && pkg.versionComparison === "equal") {
+  if (pkg.installed && pkg.healthy && (pkg.versionComparison === "equal" || isRetainedInstaller(pkg))) {
     return "success";
   }
 
@@ -105,7 +127,7 @@ export function hasProblematicManagedPackageState(
     pkg.keepDataUpdateVerdict === "foreign-artifact" ||
     pkg.keepDataUpdateVerdict === "unreadable" ||
     pkg.keepDataUpdateVerdict === "may-continue" ||
-    pkg.versionComparison === "older" ||
+    (pkg.versionComparison === "older" && !isRetainedInstaller(pkg)) ||
     pkg.versionComparison === "newer" ||
     pkg.versionComparison === "unreadable"
   );
