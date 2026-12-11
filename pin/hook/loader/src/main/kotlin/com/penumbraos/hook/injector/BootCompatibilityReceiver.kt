@@ -187,6 +187,8 @@ class BootCompatibilityReceiver : BroadcastReceiver() {
                 Log.e(TAG, "Server runtime policy repair failed: ${repair.message}", repair.error)
         }
 
+        applyLaserIdleTimeout()
+
         // Initialize PMS references
         RuntimeCompatibilityApplier.ensureInitialized()
         if (!RuntimeCompatibilityApplier.isInitialized) {
@@ -213,6 +215,30 @@ class BootCompatibilityReceiver : BroadcastReceiver() {
             CarrierCompatibility.repair(context)
         }
         CarrierCompatibilityReceiver.logResult(result)
+    }
+
+    /**
+     * Turn the Laser Ink display off sooner once no palm is in view; see
+     * [LaserIdleTimeout]. The override lives in system_server's memory, so each
+     * boot phase and the post-install refresh set it again.
+     */
+    internal fun applyLaserIdleTimeout() {
+        if (isDisabled()) {
+            Log.w(TAG, "Laser idle timeout DISABLED via $PROP_DISABLE")
+            return
+        }
+        when (val result = LaserIdleTimeout.apply()) {
+            LaserIdleTimeout.Result.Applied ->
+                Log.w(TAG, "Laser idle timeout set to $LASER_IDLE_TIMEOUT_MS ms")
+            LaserIdleTimeout.Result.PowerServiceMissing ->
+                Log.e(TAG, "Laser idle timeout skipped: power service missing")
+            is LaserIdleTimeout.Result.Unsupported -> Log.e(
+                TAG,
+                "Laser idle timeout skipped: ${result.serviceClass} has no display timeout overrides",
+            )
+            is LaserIdleTimeout.Result.Failed ->
+                Log.e(TAG, "Laser idle timeout failed", result.error)
+        }
     }
 
     /**
