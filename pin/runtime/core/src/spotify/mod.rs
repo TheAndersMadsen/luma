@@ -1798,6 +1798,9 @@ impl SpotifyService {
                     .query(&[("uris", format!("spotify:track:{}", request.id))]),
             )
             .await?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            self.invalidate_stale_session_on_unauthorized().await;
+        }
         classify_response(response.status())?;
         Ok(SpotifySaveResponse { ok: true })
     }
@@ -3140,6 +3143,9 @@ impl SpotifyService {
             if response.status() == reqwest::StatusCode::FORBIDDEN {
                 return Ok(None);
             }
+            if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+                self.invalidate_stale_session_on_unauthorized().await;
+            }
             classify_response(response.status())?;
             let body: Value = response
                 .json()
@@ -3322,8 +3328,28 @@ impl SpotifyService {
         retry.send().await.map_err(|_| SpotifyError::Unavailable)
     }
 
+    async fn invalidate_stale_session_on_unauthorized(&self) {
+        let username = {
+            let runtime = self.inner.runtime.lock().await;
+            match &runtime.state {
+                RuntimeState::Ready { username } if runtime.session.is_some() => {
+                    Some(username.clone())
+                }
+                _ => None,
+            }
+        };
+        if let Some(username) = username {
+            warn!("Spotify Web API returned 401; clearing stale session for reconnect");
+            self.stop_runtime_for_reconnect(RuntimeState::Ready { username })
+                .await;
+        }
+    }
+
     async fn api_json(&self, request: RequestBuilder) -> Result<Value, SpotifyError> {
         let response = self.send_api(request).await?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            self.invalidate_stale_session_on_unauthorized().await;
+        }
         classify_response(response.status())?;
         if response
             .content_length()

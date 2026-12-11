@@ -27,8 +27,64 @@ type PendingYoutubeLogin = {
 const pendingLogins = new Map<string, PendingYoutubeLogin>();
 const startingLogins = new Map<string, Promise<YoutubeDeviceCode>>();
 const authenticatedClients = new Map<string, Promise<YoutubeClient>>();
-const catalogClients = new Map<string, Promise<YoutubeClient>>();
+const catalogClients = new Map<string, { client: Promise<YoutubeClient>; createdAt: number }>();
 const sessionEpochs = new Map<string, number>();
+const CATALOG_CLIENT_TTL_MS = 30 * 60_000;
+const PLAYER_CACHE_TTL_MS = 6 * 60 * 60_000;
+const MAX_CACHED_PLAYERS = 4;
+
+/**
+ * Bounded in-memory cache for parsed YouTube `Player` data, keyed by YouTube's
+ * immutable `player_id` (checked via the ~1 KiB `/iframe_api` on every call).
+ * Avoids re-downloading ~2.8 MiB `base.js` through Pin egress and re-parsing it
+ * on every track playback (~5 s saved per song), while keeping sessions fresh.
+ */
+type YoutubeCache = NonNullable<NonNullable<Parameters<typeof Innertube.create>[0]>["cache"]>;
+
+class InMemoryYoutubePlayerCache implements YoutubeCache {
+  readonly cache_dir = "";
+  private readonly entries = new Map<string, { data: ArrayBuffer; storedAt: number }>();
+
+  has(key: string): boolean {
+    const entry = this.entries.get(key);
+    if (!entry) return false;
+    if (Date.now() - entry.storedAt > PLAYER_CACHE_TTL_MS) {
+      this.entries.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  async get(key: string): Promise<ArrayBuffer | undefined> {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (Date.now() - entry.storedAt > PLAYER_CACHE_TTL_MS) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    // Refresh LRU order and hand back an isolated copy so callers cannot mutate cached bytes.
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.data.slice(0);
+  }
+
+  async set(key: string, value: ArrayBuffer): Promise<void> {
+    if (!key || value.byteLength === 0 || value.byteLength > 8 * 1024 * 1024) return;
+    this.entries.delete(key);
+    while (this.entries.size >= MAX_CACHED_PLAYERS) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+    this.entries.set(key, { data: value.slice(0), storedAt: Date.now() });
+  }
+
+  async remove(key: string): Promise<void> {
+    this.entries.delete(key);
+  }
+}
+
+const youtubePlayerCache = new InMemoryYoutubePlayerCache();
 const STOCK_MIN_TRACK_DURATION_MS = 1_000;
 const STOCK_MAX_TRACK_DURATION_MS = 30 * 60 * 1_000;
 const STOCK_MAX_ARTISTS_PER_TRACK = 16;
@@ -544,7 +600,10 @@ async function authenticatedYoutubeClient(subject: string): Promise<YoutubeClien
   }
 }
 
-async function connectedYoutubeCatalogClient(subject: string, signal?: AbortSignal): Promise<YoutubeClient> {
+async function connectedYoutubeCatalogClient(
+  subject: string,
+  signal?: AbortSignal,
+): Promise<{ client: YoutubeClient; reused: boolean }> {
   try {
     const record = await readMusicAccountRecord(subject, signal);
     signal?.throwIfAborted();
@@ -552,7 +611,10 @@ async function connectedYoutubeCatalogClient(subject: string, signal?: AbortSign
       throw new YoutubeMusicError("Connect YouTube Music in Center.", 401);
     }
     const existing = catalogClients.get(subject);
-    if (existing) return await existing;
+    if (existing && Date.now() - existing.createdAt < CATALOG_CLIENT_TTL_MS) {
+      return { client: await existing.client, reused: true };
+    }
+    if (existing) catalogClients.delete(subject);
     // Google currently rejects OAuth bearer tokens on the WEB_REMIX catalog
     // endpoints used by youtubei.js. The catalog itself is public, so keep the
     // saved connection as the account authority without attaching its token to
@@ -566,11 +628,12 @@ async function connectedYoutubeCatalogClient(subject: string, signal?: AbortSign
       generate_session_locally: true,
       enable_session_cache: false,
     });
-    catalogClients.set(subject, loading);
+    const entry = { client: loading, createdAt: Date.now() };
+    catalogClients.set(subject, entry);
     try {
-      return await loading;
+      return { client: await loading, reused: false };
     } catch (error) {
-      if (catalogClients.get(subject) === loading) catalogClients.delete(subject);
+      if (catalogClients.get(subject) === entry) catalogClients.delete(subject);
       throw error;
     }
   } catch (error) {
@@ -618,6 +681,7 @@ const youtubeTrackSchema = z.object({
   id: z.string().check(z.regex(/^[A-Za-z0-9_-]{11}$/u)),
   title: z.string(),
   artists: z.optional(z.array(z.object({ name: z.string() }))),
+  authors: z.optional(z.array(z.object({ name: z.string() }))),
   album: z.nullish(z.object({ name: z.string() })),
   duration: z.optional(z.object({ seconds: z.number() })),
   badges: z.optional(z.array(z.unknown())),
@@ -628,17 +692,29 @@ const playlistRowSchema = z.looseObject({
 });
 const playlistItemSchema = z.object({ primary: playlistRowSchema });
 
-function responsiveTrack(value: unknown): MusicTrack | null {
+type TrackFallbackMetadata = {
+  album?: string;
+  artists?: string[];
+};
+
+function responsiveTrack(
+  value: unknown,
+  fallback?: TrackFallbackMetadata,
+): MusicTrack | null {
   const parsed = youtubeTrackSchema.safeParse(value);
   if (!parsed.success) return null;
   const item = parsed.data;
+  const parsedArtists = (item.artists?.length ? item.artists : item.authors ?? [])
+    .map((artist) => artist.name.trim())
+    .filter(Boolean);
+  const artists = parsedArtists.length > 0
+    ? parsedArtists
+    : (fallback?.artists ?? []).map((artist) => artist.trim()).filter(Boolean);
   const track = {
     id: prefixedId(item.id),
     title: item.title.trim(),
-    artists: (item.artists ?? [])
-      .map((artist) => artist.name.trim())
-      .filter(Boolean),
-    album: item.album?.name.trim() ?? "",
+    artists: artists.slice(0, STOCK_MAX_ARTISTS_PER_TRACK),
+    album: item.album?.name.trim() || fallback?.album?.trim() || "",
     duration_ms: Math.round(item.duration?.seconds ?? 0) * 1_000,
     track_number: 0,
     disc_number: 0,
@@ -650,14 +726,17 @@ function responsiveTrack(value: unknown): MusicTrack | null {
   return isStockCompatibleYoutubeTrack(track) ? track : null;
 }
 
-function playlistTrack(value: unknown): MusicTrack | null {
+function playlistTrack(
+  value: unknown,
+  fallback?: TrackFallbackMetadata,
+): MusicTrack | null {
   const wrapped = playlistItemSchema.safeParse(value);
   const parsed = wrapped.success
     ? { success: true as const, data: wrapped.data.primary }
     : playlistRowSchema.safeParse(value);
   if (!parsed.success) return null;
   const row = parsed.data;
-  return responsiveTrack({ ...row, id: row.video_id, title: row.title.text });
+  return responsiveTrack({ ...row, id: row.video_id, title: row.title.text }, fallback);
 }
 
 function queryText(request: {
@@ -680,21 +759,110 @@ function queryText(request: {
 function collectionTracks(
   items: Iterable<unknown> | undefined,
   limit: number,
+  fallback?: TrackFallbackMetadata,
 ): MusicTrack[] {
   return Array.from(items ?? [])
     .flatMap((item) => {
-      return responsiveTrack(item) ?? playlistTrack(item) ?? [];
+      return responsiveTrack(item, fallback) ?? playlistTrack(item, fallback) ?? [];
     })
     .slice(0, limit);
 }
 
-function firstBrowseId(items: Iterable<unknown> | undefined): string | null {
+function browseIds(items: Iterable<unknown> | undefined, max = 3): string[] {
+  const ids: string[] = [];
   for (const item of items ?? []) {
     if (!item || typeof item !== "object") continue;
     const id = (item as { id?: unknown }).id;
-    if (typeof id === "string" && id.length <= 256 && /^[A-Za-z0-9_-]+$/u.test(id)) return id;
+    if (
+      typeof id === "string" &&
+      id.length <= 256 &&
+      /^[A-Za-z0-9_-]+$/u.test(id) &&
+      !ids.includes(id)
+    ) {
+      ids.push(id);
+      if (ids.length >= max) break;
+    }
   }
-  return null;
+  return ids;
+}
+
+function albumCandidateBrowseIds(
+  items: Iterable<unknown> | undefined,
+  preferredArtist?: string,
+  max = 2,
+): Array<{ id: string; fallback: TrackFallbackMetadata }> {
+  const wanted = preferredArtist?.trim().toLowerCase() ?? "";
+  const candidates: Array<{ id: string; fallback: TrackFallbackMetadata; score: number }> = [];
+  let index = 0;
+  for (const item of items ?? []) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as {
+      id?: unknown;
+      title?: unknown;
+      author?: { name?: unknown } | null;
+      artists?: Array<{ name?: unknown }>;
+    };
+    const id = record.id;
+    if (typeof id !== "string" || id.length > 256 || !/^[A-Za-z0-9_-]+$/u.test(id)) continue;
+    const artists: string[] = [];
+    if (Array.isArray(record.artists)) {
+      for (const a of record.artists) {
+        if (typeof a?.name === "string" && a.name.trim()) artists.push(a.name.trim());
+      }
+    }
+    if (artists.length === 0 && typeof record.author?.name === "string" && record.author.name.trim()) {
+      artists.push(record.author.name.trim());
+    }
+    const album = typeof record.title === "string" ? record.title.trim() : undefined;
+    const matchesArtist = wanted
+      ? artists.some((artist) => artist.toLowerCase().includes(wanted))
+      : false;
+    candidates.push({
+      id,
+      fallback: { ...(album ? { album } : {}), ...(artists.length ? { artists } : {}) },
+      score: (matchesArtist ? 0 : 1) * 1000 + index,
+    });
+    index += 1;
+  }
+  candidates.sort((a, b) => a.score - b.score);
+  const seen = new Set<string>();
+  const out: Array<{ id: string; fallback: TrackFallbackMetadata }> = [];
+  for (const candidate of candidates) {
+    if (seen.has(candidate.id)) continue;
+    seen.add(candidate.id);
+    out.push({ id: candidate.id, fallback: candidate.fallback });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function albumHeaderFallback(
+  album: unknown,
+  searchFallback?: TrackFallbackMetadata,
+): TrackFallbackMetadata {
+  const header = (album as {
+    header?: {
+      title?: { text?: unknown };
+      author?: { name?: unknown };
+      strapline_text_one?: { text?: unknown };
+    };
+  } | null)?.header;
+  const headerTitle = typeof header?.title?.text === "string" ? header.title.text.trim() : "";
+  const headerAuthor = typeof header?.author?.name === "string" ? header.author.name.trim() : "";
+  const headerStrapline =
+    typeof header?.strapline_text_one?.text === "string"
+      ? header.strapline_text_one.text.trim()
+      : "";
+  const artists = headerAuthor
+    ? [headerAuthor]
+    : headerStrapline
+      ? [headerStrapline]
+      : searchFallback?.artists;
+  const title = headerTitle || searchFallback?.album;
+  return {
+    ...(title ? { album: title } : {}),
+    ...(artists?.length ? { artists } : {}),
+  };
 }
 
 export function youtubeCollectionPlan(kind: string): {
@@ -736,10 +904,10 @@ export async function queryYoutubeMusic(
   signal?: AbortSignal,
 ): Promise<MusicTrack[]> {
   signal?.throwIfAborted();
-  return waitForSignal(runYoutubeQuery(subject, request, signal), signal);
+  return waitForSignal(runYoutubeQueryWithRecovery(subject, request, signal), signal);
 }
 
-async function runYoutubeQuery(
+async function runYoutubeQueryWithRecovery(
   subject: string,
   request: YoutubeQuery,
   signal?: AbortSignal,
@@ -754,7 +922,67 @@ async function runYoutubeQuery(
       501,
     );
   }
-  const client = await connectedYoutubeCatalogClient(subject, signal);
+  const { client, reused } = await connectedYoutubeCatalogClient(subject, signal);
+  try {
+    return await executeYoutubeQuery(client, request, signal);
+  } catch (error) {
+    if (
+      !reused ||
+      signal?.aborted ||
+      error instanceof YoutubeMusicError ||
+      error instanceof MusicAccountError
+    ) {
+      throw error;
+    }
+    // Cached anonymous InnerTube sessions can go stale when YouTube rotates
+    // context/visitor state. Evict and retry once with a fresh client.
+    catalogClients.delete(subject);
+    const fresh = await connectedYoutubeCatalogClient(subject, signal);
+    return await executeYoutubeQuery(fresh.client, request, signal);
+  }
+}
+
+async function resolveYoutubeTrackById(
+  client: YoutubeClient,
+  videoId: string,
+  signal?: AbortSignal,
+): Promise<MusicTrack | null> {
+  let info: Awaited<ReturnType<YoutubeClient["music"]["getInfo"]>> | null = null;
+  try {
+    info = await client.music.getInfo(videoId);
+  } catch (error) {
+    if (signal?.aborted || typeof client.music.getUpNext !== "function") throw error;
+  }
+  signal?.throwIfAborted();
+  const basic = info?.basic_info;
+  if (basic?.id) {
+    return basic.id === videoId
+      ? responsiveTrack({
+          id: basic.id,
+          title: basic.title,
+          artists: basic.author ? [{ name: basic.author }] : [],
+          duration: { seconds: Number(basic.duration) },
+        })
+      : null;
+  }
+  // VPS IPs often receive LOGIN_REQUIRED with empty basic_info from /player.
+  // getUpNext uses /next (not /player) and returns the requested track first.
+  if (typeof client.music.getUpNext === "function") {
+    const upNext = await client.music.getUpNext(videoId);
+    signal?.throwIfAborted();
+    for (const candidate of upNext.contents ?? []) {
+      const track = playlistTrack(candidate);
+      if (track && track.id === prefixedId(videoId)) return track;
+    }
+  }
+  return null;
+}
+
+async function executeYoutubeQuery(
+  client: YoutubeClient,
+  request: YoutubeQuery,
+  signal?: AbortSignal,
+): Promise<MusicTrack[]> {
   signal?.throwIfAborted();
   const limit = Math.max(1, Math.min(100, request.limit));
 
@@ -773,17 +1001,7 @@ async function runYoutubeQuery(
     for (const id of request.ids.slice(0, limit)) {
       signal?.throwIfAborted();
       const videoId = youtubeVideoId(id);
-      const info = await client.music.getInfo(videoId);
-      signal?.throwIfAborted();
-      const basic = info.basic_info;
-      const track = basic?.id === videoId
-        ? responsiveTrack({
-            id: basic.id,
-            title: basic.title,
-            artists: basic.author ? [{ name: basic.author }] : [],
-            duration: { seconds: Number(basic.duration) },
-          })
-        : null;
+      const track = await resolveYoutubeTrackById(client, videoId, signal);
       if (track) resolved.push(track);
     }
     return resolved;
@@ -800,10 +1018,8 @@ async function runYoutubeQuery(
     ) {
       throw new YoutubeMusicError("YouTube Music album id is invalid.", 400);
     }
-    return collectionTracks(
-      (await client.music.getAlbum(albumId)).contents,
-      limit,
-    );
+    const album = await client.music.getAlbum(albumId);
+    return collectionTracks(album.contents, limit, albumHeaderFallback(album));
   }
 
   const query =
@@ -816,21 +1032,45 @@ async function runYoutubeQuery(
       type: collection.searchType,
     });
     signal?.throwIfAborted();
-    const id = firstBrowseId(result[`${collection.searchType}s`]?.contents);
-    if (id) {
-      if (collection.loader === "album") {
-        return collectionTracks(
-          (await client.music.getAlbum(id)).contents,
-          limit,
-        );
+    if (collection.loader === "album") {
+      const candidates = albumCandidateBrowseIds(
+        result.albums?.contents,
+        request.kind === "album_artist" ? request.secondary : undefined,
+        2,
+      );
+      for (const candidate of candidates) {
+        signal?.throwIfAborted();
+        try {
+          const album = await client.music.getAlbum(candidate.id);
+          const tracks = collectionTracks(
+            album.contents,
+            limit,
+            albumHeaderFallback(album, candidate.fallback),
+          );
+          if (tracks.length > 0) return tracks;
+        } catch (error) {
+          if (signal?.aborted) throw error;
+        }
       }
-      if (collection.loader === "playlist") {
-        const playlistTracks = collectionTracks(
-          (await client.music.getPlaylist(id)).contents,
-          limit,
-        );
-        if (playlistTracks.length > 0) return playlistTracks;
-      } else {
+      return [];
+    }
+    if (collection.loader === "playlist") {
+      const candidates = browseIds(result.playlists?.contents, 2);
+      for (const id of candidates) {
+        signal?.throwIfAborted();
+        try {
+          const playlistTracks = collectionTracks(
+            (await client.music.getPlaylist(id)).contents,
+            limit,
+          );
+          if (playlistTracks.length > 0) return playlistTracks;
+        } catch (error) {
+          if (signal?.aborted) throw error;
+        }
+      }
+    } else {
+      const [id] = browseIds(result.artists?.contents, 1);
+      if (id) {
         const artist = await client.music.getArtist(id);
         signal?.throwIfAborted();
         try {
@@ -841,11 +1081,9 @@ async function runYoutubeQuery(
           // Some artists lack a separate "See all songs" browse endpoint; fall back to song search.
         }
       }
-    } else if (collection.loader === "album") {
-      return [];
     }
     // Fall back to direct song search when an artist or playlist/genre browse
-    // returns empty so Pin playback requests do not silently fail.
+    // returns empty or fails so Pin playback requests do not silently fail.
     signal?.throwIfAborted();
     const fallback = await client.music.search(query, { type: "song" });
     return collectionTracks(fallback.songs?.contents, limit);
@@ -873,16 +1111,40 @@ export async function youtubeMusicStreamUrl(
       : siblingController.signal;
     try {
       const playbackFetch = adBlockingYoutubeFetchUsing(deviceMusicProviderFetch, playbackSignal);
-      const [client, proofToken] = await Promise.all([
+      let usedCachedPlayer = false;
+      const trackingCache: YoutubeCache = {
+        cache_dir: youtubePlayerCache.cache_dir,
+        async get(key: string) {
+          const hit = await youtubePlayerCache.get(key);
+          if (hit) usedCachedPlayer = true;
+          return hit;
+        },
+        set: (key: string, value: ArrayBuffer) => youtubePlayerCache.set(key, value),
+        remove: (key: string) => youtubePlayerCache.remove(key),
+      };
+      const createPlaybackClient = (cache?: YoutubeCache) =>
         waitForSignal(Innertube.create({
           fetch: playbackFetch,
           retrieve_player: true,
           generate_session_locally: true,
           enable_session_cache: false,
-        }), playbackSignal),
+          ...(cache ? { cache } : {}),
+        }), playbackSignal);
+      const [client, proofToken] = await Promise.all([
+        createPlaybackClient(trackingCache),
         youtubeContentProofToken(videoId, deviceAdBlockingYoutubeFetch, playbackSignal),
       ]);
-      return await resolveYoutubeAudioStream(client, videoId, proofToken, playbackSignal);
+      const cachedPlayerId = client.session.player?.player_id;
+      try {
+        return await resolveYoutubeAudioStream(client, videoId, proofToken, playbackSignal);
+      } catch (error) {
+        // If YouTube rotated player decipher behavior while an older player_id
+        // was cached in memory, evict it and retry once with a fresh player.
+        if (!usedCachedPlayer || !cachedPlayerId || playbackSignal.aborted) throw error;
+        await youtubePlayerCache.remove(cachedPlayerId);
+        const freshClient = await createPlaybackClient(youtubePlayerCache);
+        return await resolveYoutubeAudioStream(freshClient, videoId, proofToken, playbackSignal);
+      }
     } finally {
       siblingController.abort();
     }
@@ -922,11 +1184,17 @@ export async function resolveYoutubeAudioStream(
   if (!formats.length) {
     throw new YoutubeMusicError("YouTube Music did not return a playable audio stream.");
   }
+  // Prefer AAC-in-MP4 (hardware DSP-offloadable on the Pin with predictable
+  // moov seeking) when available; fall back to any playable audio (e.g. Opus).
+  const mp4Formats = formats.filter((format) =>
+    format.mime_type?.toLowerCase().startsWith("audio/mp4"),
+  );
+  const candidates = mp4Formats.length > 0 ? mp4Formats : formats;
   const format = FormatUtils.chooseFormat({
     type: "audio",
     quality: "best",
     format: "any",
-  }, { ...info.streaming_data, formats, adaptive_formats: [] });
+  }, { ...info.streaming_data, formats: candidates, adaptive_formats: [] });
   const url = await waitForSignal(format.decipher(client.session.player), signal);
   if (!isAllowedGoogleVideoStream(url)) {
     throw new YoutubeMusicError("YouTube Music returned an unexpected stream origin.");
@@ -958,10 +1226,27 @@ export async function likeYoutubeTrack(
 ): Promise<void> {
   const videoId = youtubeVideoId(trackId);
   signal?.throwIfAborted();
-  await waitForSignal(
-    authenticatedYoutubeClient(subject).then((client) => client.interact.like(videoId)),
-    signal,
-  );
+  const reused = authenticatedClients.has(subject);
+  try {
+    await waitForSignal(
+      authenticatedYoutubeClient(subject).then((client) => client.interact.like(videoId)),
+      signal,
+    );
+  } catch (error) {
+    if (
+      !reused ||
+      signal?.aborted ||
+      error instanceof MusicAccountError ||
+      (error instanceof YoutubeMusicError && error.status === 401)
+    ) {
+      throw error;
+    }
+    authenticatedClients.delete(subject);
+    await waitForSignal(
+      authenticatedYoutubeClient(subject).then((client) => client.interact.like(videoId)),
+      signal,
+    );
+  }
 }
 
 /** Constant-time helper shared by the gateway's fixed derived bearer. */

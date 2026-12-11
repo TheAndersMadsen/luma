@@ -30,6 +30,62 @@ test("YouTube player worker validates results before returning them", async () =
   assert.deepEqual(await evaluateYoutubePlayerScript({ output: "return { n, sig };" }, { n: "abc_-", sig: "xyz" }), { n: "abc_-", sig: "xyz" });
 });
 
+test("YouTube player worker provides URL, URLSearchParams, atob, and btoa quickly in a hardened realm", async () => {
+  // Failure modes: core-js-bundle startup blows past the 1s decipher budget on
+  // ARM64 servers, or a minimal shim drops URLSearchParams/atob/btoa or weakens
+  // realm hardening.
+  const script = `
+    if (typeof eval !== "undefined" || typeof Function !== "undefined" || typeof XMLHttpRequest !== "undefined") {
+      throw new Error("realm hardening weakened");
+    }
+    const u = new URL("https://ytjs.googlevideo.com/videoplayback?expire=1&n=" + encodeURIComponent(n));
+    u.searchParams.set("n", btoa(atob(btoa(u.searchParams.get("n")))));
+    u.searchParams.set("sig", sig.split("").reverse().join(""));
+    return { n: u.searchParams.get("n"), sig: u.searchParams.get("sig") };
+  `;
+  const started = Date.now();
+  const result = await evaluateYoutubePlayerScript({ output: script }, { n: "abc_-123", sig: "xyz" });
+  const elapsed = Date.now() - started;
+  assert.deepEqual(result, { n: Buffer.from("abc_-123").toString("base64"), sig: "zyx" });
+  assert.ok(elapsed < 750, `expected fast player evaluation without 273 KiB core-js overhead, got ${elapsed}ms`);
+});
+
+test("YouTube proof worker retries once with a fresh worker when a cached session fails mid-mint", async () => {
+  // Failure modes: an idle cached proof worker dies (TCP drop or expired
+  // BotGuard session) and poisons the next playback instead of recovering once.
+  let mintCount = 0;
+  const script = `
+  let calls = 0;
+  window.fixtureGuard = { a(_program, setup) {
+    setup((snapshot, args) => {
+      args[2].push(async () => async binding => {
+        calls += 1;
+        if (calls === 2) throw new Error("stale session died on second mint");
+        const bytes = new Uint8Array(60);
+        bytes.set(binding, 49);
+        return bytes;
+      });
+      snapshot("fixture-snapshot");
+    });
+    return [() => {}];
+  } };`;
+  let challengeCount = 0;
+  const fetchFixture = async (input) => {
+    if (String(input).endsWith("/Create")) {
+      challengeCount += 1;
+      return Response.json([["message", [script], [], "hash", "program", "fixtureGuard"]]);
+    }
+    return Response.json([Buffer.alloc(32).toString("base64"), 300, 30]);
+  };
+  const first = await youtubeContentProofToken("SD4yRDY9mek", fetchFixture);
+  assert.equal(Buffer.from(first, "base64url").subarray(49).toString(), "SD4yRDY9mek");
+  const second = await youtubeContentProofToken("dQw4w9WgXcQ", fetchFixture);
+  assert.equal(Buffer.from(second, "base64url").subarray(49).toString(), "dQw4w9WgXcQ");
+  assert.equal(challengeCount, 2, "stale reused worker must be replaced and retried once");
+  mintCount += 1;
+  assert.equal(mintCount, 1);
+});
+
 test("aborted YouTube proof work releases the queue even if its fetch ignores cancellation", async () => {
   const controller = new AbortController();
   let notifyStarted;

@@ -1,6 +1,8 @@
 import type { MusicProvider } from "@/lib/contracts/music";
-import { gatewayQuery, musicGatewayError } from "@/server/musicGateway";
+import { gatewayQuery, musicGatewayError, musicProviderTimeout } from "@/server/musicGateway";
 import { requireSameOrigin, requireSpotifySession, spotifyJson } from "../../spotify/routeSupport";
+
+const BROWSER_MUSIC_SEARCH_TIMEOUT_MS = 12_000;
 
 /*
  * Same-origin is required even though this is a GET, for the same reason
@@ -19,14 +21,18 @@ export async function GET(request: Request) {
   if (!query || [...query].length > 80 || !new Set(["youtube_music", "tidal"]).has(provider ?? "")) {
     return spotifyJson({ error: "Choose a connected provider and enter a short search." }, 400);
   }
+  const budget = AbortSignal.any([
+    request.signal,
+    AbortSignal.timeout(BROWSER_MUSIC_SEARCH_TIMEOUT_MS),
+  ]);
   try {
     return spotifyJson(await gatewayQuery(session.sub, {
       provider: provider!,
       kind: "track",
       primary: query,
       limit: 10,
-    }, request.signal));
+    }, budget));
   } catch (error) {
-    return musicGatewayError(error);
+    return musicGatewayError(budget.aborted ? musicProviderTimeout(provider!) : error);
   }
 }

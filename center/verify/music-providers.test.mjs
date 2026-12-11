@@ -2951,3 +2951,312 @@ test("TIDAL top_hits deduplicates repeated artist names and falls back to tracks
     { query: "One Dance Drake", include: "tracks" },
   ]);
 });
+
+test("YouTube album queries read authors and album header metadata instead of returning empty", async (t) => {
+  // Failure modes: youtubei.js getAlbum() returns track rows with `authors`
+  // instead of `artists` and omits `album`, causing isStockCompatibleYoutubeTrack
+  // to drop 100% of tracks on every YouTube Music album.
+  cosmosAccounts(t);
+  const subject = "youtube-album-authors-fixture";
+  cosmosWearer(`U:${subject}`).accounts = { youtube_music: youtubeLink() };
+  const originalCreate = Innertube.create;
+  t.after(() => { Innertube.create = originalCreate; });
+  const browsed = [];
+  Innertube.create = async () => ({
+    music: {
+      search: async (_query, options) => {
+        assert.equal(options?.type, "album");
+        return {
+          albums: {
+            contents: [
+              { id: "MPREb_wrong", title: "Discovery", author: { name: "Wrong Artist" } },
+              { id: "MPREb_right", title: "Discovery", author: { name: "Daft Punk" } },
+            ],
+          },
+        };
+      },
+      getAlbum: async (id) => {
+        browsed.push(id);
+        return {
+          header: {
+            title: { text: "Discovery" },
+            strapline_text_one: { text: "Daft Punk" },
+          },
+          contents: [
+            {
+              id: "IluRBvnYMoY",
+              title: "One More Time",
+              artists: undefined,
+              authors: [{ name: "Daft Punk" }],
+              album: undefined,
+              duration: { seconds: 320 },
+            },
+            {
+              id: "6f8gDL-wPN8",
+              title: "Aerodynamic",
+              artists: undefined,
+              authors: undefined,
+              album: undefined,
+              duration: { seconds: 212 },
+            },
+          ],
+        };
+      },
+    },
+  });
+
+  const tracks = await youtube.queryYoutubeMusic(subject, {
+    kind: "album_artist",
+    primary: "Discovery",
+    secondary: "Daft Punk",
+    limit: 10,
+  });
+  assert.deepEqual(browsed, ["MPREb_right"]);
+  assert.equal(tracks.length, 2);
+  assert.deepEqual(tracks[0], {
+    id: "youtube_music:IluRBvnYMoY",
+    title: "One More Time",
+    artists: ["Daft Punk"],
+    album: "Discovery",
+    duration_ms: 320_000,
+    track_number: 0,
+    disc_number: 0,
+    explicit: false,
+  });
+  assert.deepEqual(tracks[1].artists, ["Daft Punk"]);
+  assert.equal(tracks[1].album, "Discovery");
+});
+
+test("YouTube ID lookup falls back to getUpNext when VPS getInfo returns empty LOGIN_REQUIRED metadata", async (t) => {
+  // Failure mode: VPS /youtubei/v1/player answers LOGIN_REQUIRED with empty
+  // basic_info, causing kind=ids to return []. getUpNext uses /next and works.
+  cosmosAccounts(t);
+  const subject = "youtube-ids-upnext-fallback";
+  cosmosWearer(`U:${subject}`).accounts = { youtube_music: youtubeLink() };
+  const originalCreate = Innertube.create;
+  t.after(() => { Innertube.create = originalCreate; });
+  Innertube.create = async () => ({
+    music: {
+      getInfo: async () => ({
+        basic_info: { id: undefined, title: undefined, author: undefined, duration: undefined },
+        playability_status: { status: "LOGIN_REQUIRED" },
+      }),
+      getUpNext: async (id) => ({
+        contents: [
+          {
+            video_id: id,
+            title: { text: "Bohemian Rhapsody" },
+            artists: [{ name: "Queen" }],
+            duration: { seconds: 355 },
+          },
+          {
+            video_id: "other123456",
+            title: { text: "Another Track" },
+            artists: [{ name: "Queen" }],
+            duration: { seconds: 200 },
+          },
+        ],
+      }),
+    },
+  });
+
+  const tracks = await youtube.queryYoutubeMusic(subject, {
+    kind: "ids",
+    ids: ["youtube_music:BSTsnWoslP4"],
+    limit: 5,
+  });
+  assert.equal(tracks.length, 1);
+  assert.equal(tracks[0].id, "youtube_music:BSTsnWoslP4");
+  assert.equal(tracks[0].title, "Bohemian Rhapsody");
+  assert.deepEqual(tracks[0].artists, ["Queen"]);
+  assert.equal(tracks[0].duration_ms, 355_000);
+});
+
+test("YouTube catalog evicts a poisoned cached client on transient failure and recovers from broken playlist browse", async (t) => {
+  // Failure modes: a cached catalog Innertube session stays poisoned forever
+  // after an upstream error, or a single broken playlist throws instead of
+  // trying the next candidate / song search fallback.
+  cosmosAccounts(t);
+  const subject = "youtube-catalog-self-heal";
+  cosmosWearer(`U:${subject}`).accounts = { youtube_music: youtubeLink() };
+  const originalCreate = Innertube.create;
+  t.after(() => { Innertube.create = originalCreate; });
+  let creations = 0;
+  let searchCalls = 0;
+  Innertube.create = async () => {
+    const generation = ++creations;
+    return {
+      music: {
+        search: async (_query, options) => {
+          searchCalls += 1;
+          if (generation === 1 && searchCalls === 2) {
+            throw new Error("stale session failed");
+          }
+          if (options?.type === "playlist") {
+            return { playlists: { contents: [{ id: "VLPLbroken" }, { id: "VLPLgood" }] } };
+          }
+          return {
+            songs: {
+              contents: [{
+                id: "6f8gDL-wPN8",
+                title: "Recovered Song",
+                artists: [{ name: "Artist" }],
+                duration: { seconds: 180 },
+              }],
+            },
+          };
+        },
+        getPlaylist: async (id) => {
+          if (id === "VLPLbroken") throw new Error("playlist unavailable");
+          return {
+            contents: [{
+              id: "Zi_XLOBDo_Y",
+              title: "Second Playlist Song",
+              artists: [{ name: "Playlist Artist" }],
+              duration: { seconds: 210 },
+            }],
+          };
+        },
+      },
+    };
+  };
+
+  // Warm the cached catalog client first.
+  const first = await youtube.queryYoutubeMusic(subject, { kind: "track", primary: "ok", limit: 1 });
+  assert.equal(first.length, 1);
+  // Second query hits a poisoned cached client -> must evict and retry once.
+  const second = await youtube.queryYoutubeMusic(subject, { kind: "track", primary: "ok", limit: 1 });
+  assert.equal(second.length, 1);
+  assert.equal(creations, 2);
+  // Broken first playlist must advance to second candidate playlist cleanly.
+  const playlistTracks = await youtube.queryYoutubeMusic(subject, { kind: "playlist", primary: "jazz", limit: 5 });
+  assert.equal(playlistTracks.length, 1);
+  assert.equal(playlistTracks[0].title, "Second Playlist Song");
+});
+
+test("YouTube playback prefers hardware-offloadable audio/mp4 over audio/webm when both exist", async () => {
+  const format = (itag, bitrate, mimeType) => new Misc.Format({
+    itag,
+    bitrate,
+    mimeType,
+    audioQuality: "AUDIO_QUALITY_MEDIUM",
+    url: `https://r1.googlevideo.com/videoplayback?itag=${itag}`,
+  });
+  const streaming_data = {
+    formats: [],
+    adaptive_formats: [
+      format(251, 160_000, 'audio/webm; codecs="opus"'),
+      format(140, 128_000, 'audio/mp4; codecs="mp4a.40.2"'),
+    ],
+  };
+  const client = {
+    session: {},
+    getBasicInfo: async () => ({
+      basic_info: { id: "Zi_XLOBDo_Y" },
+      playability_status: { status: "OK" },
+      streaming_data,
+    }),
+  };
+  const resolved = new URL(await youtube.resolveYoutubeAudioStream(client, "Zi_XLOBDo_Y", "proof"));
+  assert.equal(resolved.searchParams.get("itag"), "140");
+});
+
+test("TIDAL playback falls back from AACLC to HEAACV1/FLAC on 404 while refusing PREVIEW 403", async (t) => {
+  cosmosAccounts(t);
+  environment(t, "TIDAL_CLIENT_ID", "tidal-client-id");
+  const subject = "tidal-playback-format-fallback";
+  await accounts.updateMusicAccountRecord(subject, () => ({
+    tidal: {
+      credentials: {
+        access_token: "tidal-access-token",
+        refresh_token: "tidal-refresh-token",
+        expires_at: Date.now() + 60 * 60_000,
+        country_code: "DK",
+      },
+    },
+  }));
+  const requestedFormats = [];
+  useProviderFetch(t, async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const fmt = url.searchParams.get("formats");
+    requestedFormats.push(fmt);
+    if (fmt === "AACLC") return new Response("not found", { status: 404 });
+    return Response.json({
+      data: {
+        type: "trackFiles",
+        id: "t1",
+        attributes: {
+          trackPresentation: "FULL",
+          url: `https://audio.tdlcdn.com/t1-${fmt}.m4a`,
+        },
+      },
+    });
+  });
+
+  const url = await tidal.tidalStreamUrl(subject, "tidal:t1");
+  assert.equal(url, "https://audio.tdlcdn.com/t1-HEAACV1.m4a");
+  assert.deepEqual(requestedFormats, ["AACLC", "HEAACV1"]);
+});
+
+test("TIDAL radio omits countryCode, filters Pin-incompatible durations, and falls back on empty artist/playlist collections", async (t) => {
+  cosmosAccounts(t);
+  environment(t, "TIDAL_CLIENT_ID", "tidal-client-id");
+  const subject = "tidal-reliability-fixes";
+  await accounts.updateMusicAccountRecord(subject, () => ({
+    tidal: {
+      credentials: {
+        access_token: "tidal-access-token",
+        refresh_token: "tidal-refresh-token",
+        expires_at: Date.now() + 60 * 60_000,
+        country_code: "DK",
+      },
+    },
+  }));
+  const seenUrls = [];
+  useProviderFetch(t, async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    seenUrls.push(`${url.pathname}${url.search}`);
+    if (url.pathname === "/v2/tracks/42/relationships/radio") {
+      assert.equal(url.searchParams.has("countryCode"), false, "TIDAL radio relationship rejects/omits countryCode");
+      return Response.json({ data: [{ type: "tracks", id: "100" }, { type: "tracks", id: "101" }] });
+    }
+    if (url.pathname === "/v2/searchResults") {
+      const include = url.searchParams.get("include");
+      if (include === "artists") {
+        return Response.json({ data: [{ type: "searchResults", id: "q", relationships: { artists: { data: [{ type: "artists", id: "a1" }] } } }] });
+      }
+      if (include === "tracks") {
+        return Response.json({ data: [{ type: "searchResults", id: "q", relationships: { tracks: { data: [{ type: "tracks", id: "100" }] } } }] });
+      }
+    }
+    if (url.pathname === "/v2/artists/a1/relationships/tracks") {
+      return Response.json({ data: [] });
+    }
+    if (url.pathname === "/v2/tracks") {
+      return Response.json({
+        data: [
+          {
+            type: "tracks",
+            id: "100",
+            attributes: { title: "Good Track", duration: "PT3M30S" },
+            relationships: { artists: { data: Array.from({ length: 20 }, (_, i) => ({ type: "artists", id: `ar-${i}` })) } },
+          },
+          {
+            type: "tracks",
+            id: "101",
+            attributes: { title: "45 Min DJ Set", duration: "PT45M" },
+          },
+        ],
+        included: Array.from({ length: 20 }, (_, i) => ({ type: "artists", id: `ar-${i}`, attributes: { name: `Artist ${i}` } })),
+      });
+    }
+    throw new Error(`unexpected TIDAL URL: ${url}`);
+  });
+
+  const radio = await tidal.queryTidal(subject, { kind: "radio", primary: "tidal:42", limit: 10 });
+  assert.deepEqual(radio.map((tr) => tr.id), ["tidal:100"], "over-30-min track must be filtered for stock Pin contract");
+  assert.equal(radio[0].artists.length, 16, "artist list must be bounded to 16 for stock Pin contract");
+
+  const artistFallback = await tidal.queryTidal(subject, { kind: "artist", primary: "Rare Artist", limit: 5 });
+  assert.deepEqual(artistFallback.map((tr) => tr.id), ["tidal:100"]);
+});

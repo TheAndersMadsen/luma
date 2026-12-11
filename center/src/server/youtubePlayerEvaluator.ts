@@ -4,7 +4,7 @@ import { Platform } from "youtubei.js";
 
 const MAX_PLAYER_SCRIPT_BYTES = 2 * 1024 * 1024;
 const MAX_PLAYER_VALUE_CHARACTERS = 16 * 1024;
-const PLAYER_SCRIPT_TIMEOUT_MILLISECONDS = 1_000;
+const PLAYER_SCRIPT_TIMEOUT_MILLISECONDS = 2_100;
 const PLAYER_ENVIRONMENT_NAMES = new Set(["n", "sig", "sp"]);
 const UNSAFE_PLAYER_VALUE_PATTERN = /["\\\u0000-\u001f\u007f\u2028\u2029]/u;
 
