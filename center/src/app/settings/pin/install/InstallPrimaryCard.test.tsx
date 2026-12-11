@@ -214,3 +214,53 @@ describe("Software & updates as three steps", () => {
     expect(screen.queryByRole("link", { name: "Open Pin settings" })).not.toBeInTheDocument();
   });
 });
+
+/*
+ * deriveInstallActionState: a healthy Device Installer is foundational, and
+ * routine installs keep it at its installed version. Only the other three apps
+ * move with a release, so an older installer is not an update the wearer can
+ * apply, and the card must not present one.
+ */
+describe("the Device Installer a routine update keeps", () => {
+  function withInstaller(patch: Partial<ManagedPackageVersionSnapshot>) {
+    const read = inspection({ version: TARGET });
+    return connected({
+      inspection: {
+        ...read,
+        packages: {
+          ...read.packages,
+          installer: {
+            ...read.packages.installer,
+            versionName: OLD,
+            rawOutput: `versionName=${OLD}`,
+            versionComparison: "older",
+            ...patch,
+          },
+        },
+      },
+    });
+  }
+
+  function installerValue() {
+    const list = screen.getByLabelText("Luma software on this Pin");
+    const row = within(list).getByText("Device Installer").closest("div");
+    return within(row as HTMLElement).getByTitle(/./u);
+  }
+
+  it("reads as up to date beside a Pin that is up to date", () => {
+    show(withInstaller({}));
+    expect(screen.getByRole("heading", { name: "Your Pin is up to date" })).toBeInTheDocument();
+    expect(installerValue()).toHaveTextContent(`${OLD} · Up to date`);
+    expect(installerValue().textContent).not.toMatch(/Update available|→/u);
+  });
+
+  it("still flags an older installer that Luma's release key did not sign", () => {
+    show(withInstaller({ signerIdentity: "0badc0de" }));
+    expect(installerValue()).toHaveTextContent(`${OLD} · Update available → ${TARGET}`);
+  });
+
+  it("still flags an installer that is not working", () => {
+    show(withInstaller({ healthy: false }));
+    expect(installerValue()).toHaveTextContent(`${OLD} · Not working → ${TARGET}`);
+  });
+});

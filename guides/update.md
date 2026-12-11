@@ -143,6 +143,10 @@ three steps:
    unlocked, and the cable connected until the page says **Your Pin is up to
    date**.
 
+   The Device Installer keeps the version it was first installed with: an
+   update replaces the other three Luma apps. Its version can therefore be
+   older than theirs while the page still lists it as **Up to date**.
+
 > **If step 3 says Unlock your Pin:** enter your passcode on the Pin, leave
 > it on the cable, and choose **Check again**.
 >
