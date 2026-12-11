@@ -92,9 +92,9 @@ Luma removes two avoidable loads and leaves the brightness alone:
 
 - The laser turns off about a second after your palm is gone. Stock kept it
   lit for three to four seconds, and for eight seconds or more when it lit up
-  for a hand that never became a palm, such as the hand that just touched the
-  Pin. If your palm leaves the camera's view for more than a second, the
-  display turns off and comes back when the Pin sees your palm again.
+  for a hand it could not project on, such as your hand on its way down. If
+  your palm leaves the camera's view for more than a second, the display turns
+  off and comes back when the Pin sees your palm again.
 - The stock music screen redrew its progress wheel ten times a second during
   playback; Luma redraws it once a second, when the elapsed time changes.
 
