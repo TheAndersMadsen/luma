@@ -108,6 +108,7 @@ object MusicHooks {
 
         try {
             PlayerLocalDuckingHooks.installMusic(cl)
+            PlaybackRenderHooks.install(cl)
             resolveTargetTypes()
             val provider = cl.loadClass("humane.experience.music.provider.tidal.TidalProvider")
             installLoopbackCleartextPolicy()
