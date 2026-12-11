@@ -7,7 +7,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { SignInForm } from "./SignInForm";
 import styles from "./sessionReconnect.module.css";
 
-export type SessionIdentity = { sub: string; email: string };
+export type SessionIdentity = {
+  sub: string;
+  email: string;
+  name?: string | null;
+  operator?: boolean;
+};
 export const SessionIdentityContext = createContext<SessionIdentity | null>(null);
 
 /** INFERRED Luma UX: reauthenticate in place so an unfinished edit survives. */

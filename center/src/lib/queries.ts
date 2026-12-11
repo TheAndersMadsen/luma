@@ -451,18 +451,19 @@ export async function fetchDeviceStatus() {
   return parseDeviceStatusResponse(await response.json());
 }
 
-export function useDeviceStatus({ retry = true }: { retry?: boolean } = {}) {
+export function useDeviceStatus({ retry = true, enabled = true }: { retry?: boolean; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["device-status"],
     queryFn: fetchDeviceStatus,
     retry,
+    enabled,
     staleTime: 10_000,
-    refetchInterval: 30_000,
+    refetchInterval: enabled ? 30_000 : false,
   });
 }
 
 /** Settings → Devices and Pin setup. */
-export function usePairedPins() {
+export function usePairedPins({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["paired-pins"],
     queryFn: async () => {
@@ -470,6 +471,7 @@ export function usePairedPins() {
       if (!response.ok) throw new Error(`/api/devices/pair → ${response.status}`);
       return parseResponse(pairedPinsSchema, await response.json());
     },
+    enabled,
     staleTime: 10_000,
   });
 }

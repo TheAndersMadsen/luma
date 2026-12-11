@@ -131,7 +131,20 @@ export default async function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: structuredJson }}
         />
-        <Providers assistant={signedIn} identity={session ? { sub: session.sub, email: session.email } : null}>
+        <Providers
+          assistant={signedIn}
+          identity={
+            session
+              ? {
+                  sub: session.sub,
+                  email: session.email,
+                  name: session.name,
+                  operator: session.operator,
+                }
+              : null
+          }
+          runtimeVersion={identity.version ? `v${identity.version}` : identity.tag ?? null}
+        >
           {children}
           {capturemodal}
         </Providers>
