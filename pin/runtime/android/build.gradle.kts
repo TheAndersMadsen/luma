@@ -157,8 +157,9 @@ android {
 
     packaging {
         jniLibs {
+            // The runtime is stripped by its Cargo release profile
+            // (`pin/runtime/core/Cargo.toml`), so there is nothing left to keep.
             useLegacyPackaging = true
-            keepDebugSymbols += "**/libpenumbra_server_android.so"
         }
     }
 
