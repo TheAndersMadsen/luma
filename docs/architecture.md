@@ -105,7 +105,9 @@ change much more of the device than Luma needs.
 So Luma leaves the stock experiences in place. At startup, the
 Compatibility Loader applies an in-memory configuration only to known stock
 packages. The Compatibility Layer can then adapt their original service calls
-without changing the apps on disk. A normal request follows this path:
+without changing the apps on disk. The loader also sets the stock display's
+two idle timeouts, in memory, so the Laser Ink display turns off about a second
+after your palm is gone ([FAQ](faq.md)). A normal request follows this path:
 
 1. A stock experience calls the original on-device AiBus interface.
 2. The stock assistant runtime reaches the Compatibility Layer using the same
