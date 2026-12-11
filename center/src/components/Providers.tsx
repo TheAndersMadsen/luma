@@ -1,11 +1,23 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { createContext, useState } from "react";
 import { SessionIdentityContext, type SessionIdentity } from "./SessionReconnect";
 import { AssistantProvider } from "./FloatingAssistant";
 
-export function Providers({ assistant, identity = null, children }: { assistant: boolean; identity?: SessionIdentity | null; children: React.ReactNode }) {
+export const CenterRuntimeVersionContext = createContext<string | null>(null);
+
+export function Providers({
+  assistant,
+  identity = null,
+  runtimeVersion = null,
+  children,
+}: {
+  assistant: boolean;
+  identity?: SessionIdentity | null;
+  runtimeVersion?: string | null;
+  children: React.ReactNode;
+}) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -20,7 +32,9 @@ export function Providers({ assistant, identity = null, children }: { assistant:
   return (
     <QueryClientProvider client={client}>
       <SessionIdentityContext.Provider value={identity}>
-        <AssistantProvider enabled={assistant}>{children}</AssistantProvider>
+        <CenterRuntimeVersionContext.Provider value={runtimeVersion}>
+          <AssistantProvider enabled={assistant}>{children}</AssistantProvider>
+        </CenterRuntimeVersionContext.Provider>
       </SessionIdentityContext.Provider>
     </QueryClientProvider>
   );

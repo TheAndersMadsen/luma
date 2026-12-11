@@ -255,9 +255,9 @@
   pointer-events: auto;
 }
 
-/* NavMenu, the account dropdown (original classes NavMenu_triggerButton /
-   NavMenu_iconWrapper). Trigger = avatar + caret; dropdown opens upward since it
-   is anchored to the bottom system bar. */
+/* NavMenu, the account popover (original classes NavMenu_triggerButton /
+   NavMenu_iconWrapper). Trigger = avatar + caret; popover opens upward since
+   it is anchored to the bottom system bar. */
 .navMenu {
   position: relative;
   display: inline-flex;
@@ -267,12 +267,15 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px 4px 4px;
+  padding: 4px 10px 4px 6px;
   border-radius: 999px;
   color: var(--luma-colors-white);
-  background: transparent;
+  background: rgba(22, 23, 23, 0.84);
+  backdrop-filter: blur(16px);
   box-shadow: var(--outline-shadow);
-  transition: background-color var(--transition-duration) ease-out;
+  transition:
+    background-color var(--transition-duration) ease-out,
+    box-shadow var(--transition-duration) ease-out;
   min-height: 44px;
 }
 
@@ -280,10 +283,27 @@
   background: var(--luma-colors-button-background-dark-secondary-base);
 }
 
+.navMenuTriggerOpen {
+  background: var(--luma-colors-button-background-dark-secondary-base);
+  box-shadow: var(--focused-outline-shadow);
+}
+
 .navMenuIcon {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.navMenuTriggerBadge {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--luma-colors-beam-base);
+  box-shadow: 0 0 0 2px var(--luma-colors-lunar-grey-dark-base), 0 0 8px rgba(0, 255, 224, 0.65);
 }
 
 .navMenuCaret {
@@ -295,59 +315,353 @@
 
 .navMenuCaretOpen {
   transform: rotate(90deg); /* points up while the menu is open */
+  color: var(--luma-colors-white);
+}
+
+@keyframes navMenuEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .navMenuDropdown {
   position: absolute;
   right: 0;
   bottom: calc(100% + 10px);
-  min-width: 220px;
-  max-height: calc(100dvh - 140px);
+  width: min(296px, calc(100vw - 24px));
+  max-height: calc(100dvh - 132px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   padding: 6px;
-  border-radius: var(--luma-radius-surface);
-  background: var(--luma-colors-penumbra-base);
-  box-shadow: var(--menu-drop-shadow), var(--outline-shadow);
+  border-radius: var(--luma-radius-raised);
+  background: rgba(24, 26, 26, 0.94);
+  backdrop-filter: blur(24px);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.6),
+    0 2px 10px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  transform-origin: bottom right;
+  animation: navMenuEnter var(--luma-motion-feedback) var(--luma-ease-out);
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
   z-index: 30;
 }
 
-/* A labelled group inside the account menu (role="group", a valid child of
-   role="menu", unlike a bare header span). */
-.navMenuGroup {
-  display: flex;
-  flex-direction: column;
+.navMenuDropdown::-webkit-scrollbar {
+  width: 6px;
 }
 
-/* Group headers inside the account menu, the same idiom the Settings sidebar
-   uses for "Account" / "Ai Pin", so groups read as groups in both places. */
-.navMenuGroupHeader {
-  padding: 12px 14px 4px;
-  font-size: 11px;
+.navMenuDropdown::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.navMenuDropdown::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+.navMenuHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px;
+}
+
+.navMenuProfile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--luma-radius-control);
+  color: var(--luma-colors-white);
+  text-decoration: none;
+  transition: background-color var(--transition-duration) ease-out;
+}
+
+.navMenuProfile:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.navMenuProfile:focus-visible {
+  outline: 2px solid var(--luma-colors-beam-base);
+  outline-offset: -2px;
+}
+
+.navMenuAvatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(0, 255, 224, 0.12);
+  color: var(--luma-colors-beam-10);
+  box-shadow: inset 0 0 0 1px rgba(0, 255, 224, 0.22);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.navMenuProfileText {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.navMenuProfileName {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--luma-colors-white);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.navMenuProfileSub {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--luma-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.navMenuRowChevron {
+  flex: none;
+  display: inline-flex;
+  color: var(--luma-colors-crater-grey-base);
+  transform: rotate(180deg);
+  transition:
+    color var(--transition-duration) ease-out,
+    transform var(--transition-duration) ease-out;
+}
+
+.navMenuProfile:hover .navMenuRowChevron {
+  color: var(--luma-colors-white);
+  transform: rotate(180deg) translateX(-1px);
+}
+
+.navMenuPinCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--luma-radius-control);
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: var(--outline-shadow);
+  color: var(--luma-colors-white);
+  text-decoration: none;
+  transition:
+    background-color var(--transition-duration) ease-out,
+    box-shadow var(--transition-duration) ease-out;
+}
+
+.navMenuPinCard:hover {
+  background: rgba(255, 255, 255, 0.075);
+  box-shadow: var(--focused-outline-shadow);
+}
+
+.navMenuPinCard:focus-visible {
+  outline: 2px solid var(--luma-colors-beam-base);
+  outline-offset: -2px;
+}
+
+.navMenuPinCardActive {
+  background: rgba(0, 255, 224, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(0, 255, 224, 0.25);
+}
+
+.navMenuPinLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.navMenuPinDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--luma-colors-crater-grey-base);
+}
+
+.navMenuPinDotOnline {
+  background: var(--luma-colors-beam-base);
+  box-shadow: 0 0 8px rgba(0, 255, 224, 0.6);
+}
+
+.navMenuPinDotWarning {
+  background: var(--luma-status-warning);
+}
+
+.navMenuPinTitle {
+  font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.1px;
-  text-transform: uppercase;
-  color: var(--luma-colors-crater-base);
+  color: var(--luma-colors-white);
+  white-space: nowrap;
+}
+
+.navMenuPinMeta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--luma-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.navMenuPinMetaAccent {
+  color: var(--luma-colors-beam-base);
+}
+
+.navMenuDivider {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--luma-divider);
+}
+
+.navMenuSection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .navMenuItem {
   display: flex;
   align-items: center;
+  gap: 10px;
   width: 100%;
-  padding: 10px 14px;
+  padding: 8px 10px;
+  min-height: 38px;
   border-radius: var(--luma-radius-control);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 500;
+  line-height: 1.3;
   text-align: left;
-  color: var(--luma-colors-white);
+  text-decoration: none;
+  color: var(--luma-colors-apollo-base);
   background: transparent;
-  transition: background-color var(--transition-duration) ease-out;
-  min-height: 44px;
+  transition:
+    background-color var(--transition-duration) ease-out,
+    color var(--transition-duration) ease-out;
 }
 
 .navMenuItem:hover {
-  background: var(--luma-colors-button-background-dark-secondary-hover);
+  background: rgba(255, 255, 255, 0.065);
+  color: var(--luma-colors-white);
+}
+
+.navMenuItem:focus-visible {
+  outline: 2px solid var(--luma-colors-beam-base);
+  outline-offset: -2px;
+}
+
+.navMenuItemActive {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--luma-colors-white);
+}
+
+.navMenuItemActive .navMenuItemIcon {
+  color: var(--luma-colors-beam-base);
+}
+
+.navMenuItemIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  color: var(--luma-colors-crater-base);
+  transition: color var(--transition-duration) ease-out;
+}
+
+.navMenuItem:hover .navMenuItemIcon {
+  color: var(--luma-colors-white);
+}
+
+.navMenuItemLabel {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.navMenuItemMeta {
+  flex: none;
+  max-width: 108px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--luma-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.navMenuUpdatePill {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--luma-radius-pill);
+  background: rgba(0, 255, 224, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(0, 255, 224, 0.3);
+  color: var(--luma-colors-beam-base);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+
+.navMenuExternal {
+  flex: none;
+  display: inline-flex;
+  color: var(--luma-colors-crater-grey-base);
+  transition:
+    color var(--transition-duration) ease-out,
+    transform var(--transition-duration) ease-out;
+}
+
+.navMenuItem:hover .navMenuExternal {
+  color: var(--luma-colors-white);
+  transform: translate(1px, -1px);
+}
+
+.navMenuSignOut {
+  color: var(--luma-colors-crater-base);
+}
+
+.navMenuSignOut:hover,
+.navMenuSignOut:focus-visible {
+  background: rgba(255, 72, 52, 0.14);
+  color: var(--luma-colors-red-50);
+}
+
+.navMenuSignOut:hover .navMenuItemIcon,
+.navMenuSignOut:focus-visible .navMenuItemIcon {
+  color: var(--luma-colors-red-50);
+}
+
+@media (pointer: coarse) {
+  .navMenuItem {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
 }
 
 .main {
