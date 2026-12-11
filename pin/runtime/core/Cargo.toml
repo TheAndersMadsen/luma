@@ -100,3 +100,12 @@ vergen-gitcl = { path = "vendor/vergen-gitcl-patched" }
 # `./luma pin check` enable it. At runtime it stays off until
 # `server.iroh_remote_center_enabled` is set.
 iroh = ["dep:iroh", "dep:iroh-tickets", "dep:n0-error"]
+
+# The Pin runs the release binary as a child process of Device Services; it is
+# never loaded as a JNI library, and nothing on the device reads its symbol
+# table. Without symbols the binary is 36.3 MB instead of 52.6 MB on the Pin and
+# the APK about 3 MB smaller, with no runtime cost: symbol sections are never
+# loaded into memory. Panic messages keep their file and line; only a native
+# crash dump loses function names.
+[profile.release]
+strip = "symbols"
