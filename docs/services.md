@@ -456,9 +456,12 @@ session, the token Spotify Connect itself uses there; when one fails, the Pin
 runtime logs the Web API status code. Center runs the YouTube Music and TIDAL
 catalog and playback logic. Cosmos keeps the linked YouTube Music, TIDAL, and
 Apple Music accounts (sealed) and the provider the Pin plays from. Center keeps
-none of them, and the Pin receives none. YouTube player requests and the audio
-from both providers go out through the Pin's active Wi-Fi or LTE connection.
-They feed the stock Music player through an opaque loopback stream.
+none of them, and the Pin receives none. YouTube player requests, YouTube's
+content-proof requests, and the audio from both providers go out through the
+Pin's active Wi-Fi or LTE connection. They feed the stock Music player through
+an opaque loopback stream. Center downloads YouTube's player script (about
+3 MiB, the same static file for every client) itself, so a slow Pin connection
+never has to carry it before a song can start.
 
 You can link Apple Music in Center: choose it in the provider list and press
 **Connect Apple Music**. You can retry a failed sign-in script. Apple Music

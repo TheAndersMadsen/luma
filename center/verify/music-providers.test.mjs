@@ -1239,6 +1239,142 @@ test("YouTube installed proof SDK headers and endpoints pass the Pin egress boun
   }
 });
 
+/*
+ * Ways playback's provider routing can fail, each pinned below:
+ * 1. the ~3 MiB player script still crosses the Pin, whose uplink carries it
+ *    base64-encoded, and outlives the bridge's 30 s request limit: every cold
+ *    playback then answers "Music is unavailable";
+ * 2. the address-bound player request leaves from this server, so YouTube
+ *    refuses it or binds the stream to an address the Pin cannot play from;
+ * 3. the integrity (BotGuard) requests leave from this server;
+ * 4. a look-alike URL takes the direct route: another host, a query, `..`
+ *    segments, another file, another method, or credentials in the URL;
+ * 5. the direct fetch ignores the playback deadline or follows a redirect;
+ * 6. a failed playback leaves no trace in Center's log.
+ */
+test("YouTube playback downloads the SDK player script itself and keeps player and proof traffic on the Pin", async () => {
+  const { buildURL } = await import("bgutils-js/utils");
+  // Unrecorded fixtures. The installed SDK's own Player.create reads the player
+  // id from `/iframe_api` and downloads the script; resolveYoutubeAudioStream
+  // then asks for the player response.
+  const videoId = "Zi_XLOBDo_Y";
+  const playerId = "b6fad11a";
+  const playerResponse = {
+    playabilityStatus: { status: "OK" },
+    videoDetails: { videoId, title: "Fixture song", author: "Fixture artist", lengthSeconds: "180", thumbnail: { thumbnails: [] } },
+    streamingData: { expiresInSeconds: "3600", formats: [], adaptiveFormats: [{
+      itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 128_000, audioQuality: "AUDIO_QUALITY_MEDIUM",
+      audioSampleRate: "48000", audioChannels: 2, url: "https://r1.googlevideo.com/videoplayback?itag=140",
+    }] },
+  };
+  const viaPin = [];
+  const viaServer = [];
+  const label = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    return `${method} ${url.host}${url.pathname}`;
+  };
+  const pinFetch = async (input, init) => {
+    viaPin.push(label(input, init));
+    if (new URL(input instanceof Request ? input.url : String(input)).pathname === "/iframe_api") {
+      return new Response(
+        `var scriptUrl = 'https:\\/\\/www.youtube.com\\/s\\/player\\/${playerId}\\/www-widgetapi.vflset\\/www-widgetapi.js';`,
+        { headers: { "content-type": "text/javascript" } },
+      );
+    }
+    return Response.json(playerResponse);
+  };
+  const serverFetch = async (input, init) => {
+    viaServer.push(label(input, init));
+    assert.equal(init?.redirect, "error", "the player script never follows a redirect");
+    assert.ok(init?.signal instanceof AbortSignal, "the player script carries the playback deadline");
+    return new Response("var fixturePlayer = 1;", { headers: { "content-type": "text/javascript" } });
+  };
+  const playback = new AbortController();
+  const client = await Innertube.create({
+    fetch: youtube.adBlockingYoutubeFetchUsing(
+      youtube.playbackYoutubeFetchUsing(pinFetch, serverFetch),
+      playback.signal,
+    ),
+    retrieve_player: true,
+    generate_session_locally: true,
+    enable_session_cache: false,
+  });
+  assert.deepEqual(viaServer, [`GET www.youtube.com/s/player/${playerId}/player_es6.vflset/en_US/base.js`]);
+  assert.equal(client.session.player?.player_id, playerId);
+  const stream = new URL(await youtube.resolveYoutubeAudioStream(client, videoId, "fixture-content-proof", playback.signal));
+  assert.equal(stream.searchParams.get("itag"), "140");
+  assert.ok(viaPin.includes("GET www.youtube.com/iframe_api"));
+  assert.ok(viaPin.includes("POST www.youtube.com/youtubei/v1/player"), "the address-bound player request leaves through the Pin");
+  assert.equal(viaServer.length, 1, "nothing but the player script leaves from this server");
+
+  // Only that exact static script takes the direct route.
+  const route = youtube.playbackYoutubeFetchUsing(pinFetch, serverFetch);
+  for (const [method, url] of [
+    ["POST", "https://www.youtube.com/youtubei/v1/player"],
+    ["POST", buildURL("Create", false)],
+    ["POST", buildURL("GenerateIT", true)],
+    ["GET", "https://www.youtube.com/iframe_api"],
+    ["POST", `https://www.youtube.com/s/player/${playerId}/player_es6.vflset/en_US/base.js`],
+    ["GET", `https://music.youtube.com/s/player/${playerId}/player_es6.vflset/en_US/base.js`],
+    ["GET", `https://www.youtube.com/s/player/${playerId}/player_es6.vflset/en_US/base.js?x=1`],
+    ["GET", `https://www.youtube.com/s/player/${playerId}/player_es6.vflset/../../../youtubei/v1/player`],
+    ["GET", `https://www.youtube.com/s/player/${playerId}/player_es6.vflset/en_US/other.js`],
+    ["GET", `https://user@www.youtube.com/s/player/${playerId}/player_es6.vflset/en_US/base.js`],
+  ]) {
+    viaPin.length = 0;
+    viaServer.length = 0;
+    await route(url, { method, redirect: "error", signal: playback.signal });
+    assert.equal(viaServer.length, 0, `${method} ${url} stays on the Pin`);
+    assert.equal(viaPin.length, 1, `${method} ${url} reaches the Pin`);
+  }
+
+  // A deadline that has passed stops the direct download before it starts.
+  const expired = new AbortController();
+  expired.abort(new DOMException("playback budget spent", "TimeoutError"));
+  viaServer.length = 0;
+  await assert.rejects(
+    youtube.adBlockingYoutubeFetchUsing(route, expired.signal)(
+      `https://www.youtube.com/s/player/${playerId}/player_es6.vflset/en_US/base.js`,
+    ),
+    (error) => error.name === "TimeoutError",
+  );
+  assert.equal(viaServer.length, 0);
+
+  // The live playback path is wired through this router.
+  assert.match(
+    await source("src/server/youtubeMusic.ts"),
+    /adBlockingYoutubeFetchUsing\(\s*playbackYoutubeFetchUsing\(deviceMusicProviderFetch\),\s*playbackSignal,?\s*\)/u,
+  );
+});
+
+test("a failed YouTube playback logs what failed without the request's content", () => {
+  const lines = [];
+  setLogSinkForTests((_level, line) => lines.push(line));
+  try {
+    const pinDown = youtube.youtubePlaybackFailure(
+      new spotifyBridge.SpotifyBridgeError("adapter_unavailable", 503, "Your Pin could not be reached."),
+    );
+    assert.equal(pinDown.name, "YoutubeMusicError");
+    assert.equal(pinDown.status, 503);
+    assert.equal(pinDown.message, "YouTube Music audio could not be resolved.");
+    const timedOut = youtube.youtubePlaybackFailure(new DOMException(
+      "https://www.youtube.com/watch?v=Zi_XLOBDo_Y took too long", "TimeoutError",
+    ));
+    assert.equal(timedOut.status, 503);
+    // A typed refusal already says what happened; it passes through as itself.
+    const refused = new youtube.YoutubeMusicError("Connect YouTube Music in Center.", 401);
+    assert.equal(youtube.youtubePlaybackFailure(refused), refused);
+  } finally {
+    setLogSinkForTests(() => {});
+  }
+  assert.equal(lines.length, 2, "one line per unexplained failure");
+  assert.match(lines[0], /YouTube Music playback could not resolve audio.*SpotifyBridgeError \[adapter_unavailable\]/u);
+  assert.match(lines[1], /YouTube Music playback could not resolve audio.*TimeoutError/u);
+  assert.ok(lines.every((line) => !line.includes("Zi_XLOBDo_Y") && !line.includes("watch?v")),
+    "no track or URL reaches the log");
+});
+
 test("YouTube playback chooses playable audio when a higher bitrate stream needs DRM", async () => {
   // Unrecorded player-shape fixture, parsed into actual SDK Format instances.
   const format = (itag, bitrate, extra = {}) => new Misc.Format({
