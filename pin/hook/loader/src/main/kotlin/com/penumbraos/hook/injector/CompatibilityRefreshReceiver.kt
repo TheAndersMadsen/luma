@@ -6,8 +6,9 @@ import android.content.Intent
 import android.util.Log
 
 /**
- * Refreshes runtime compatibility for the generated target list after a
- * release update. Runs inside system_server (android:process="system", UID 1000).
+ * Refreshes runtime compatibility for the generated target list, and the Laser
+ * Ink idle timeout, after a release update. Runs inside system_server
+ * (android:process="system", UID 1000).
  */
 class CompatibilityRefreshReceiver : BroadcastReceiver() {
 
@@ -31,6 +32,7 @@ class CompatibilityRefreshReceiver : BroadcastReceiver() {
                 {
                     try {
                         synchronized(BootCompatibilityReceiver.compatibilityWorkLock) {
+                            BootCompatibilityReceiver().applyLaserIdleTimeout()
                             RuntimeCompatibilityApplier.ensureInitialized()
                             if (!RuntimeCompatibilityApplier.isInitialized) {
                                 Log.e(TAG, "RuntimeCompatibilityApplier failed to initialize configured targets")

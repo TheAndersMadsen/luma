@@ -88,9 +88,15 @@ few seconds after the display goes away. Humane built the projector for short
 looks, and the Pin warns you and turns the display off when it gets too warm.
 Luma keeps those limits.
 
-Luma removes one avoidable load. The stock music screen redrew its progress
-wheel ten times a second during playback; Luma redraws it once a second, when
-the elapsed time changes.
+Luma removes two avoidable loads and leaves the brightness alone:
+
+- The laser turns off about a second after your palm is gone. Stock kept it
+  lit for three to four seconds, and for eight seconds or more when it lit up
+  for a hand it could not project on, such as your hand on its way down. If
+  your palm leaves the camera's view for more than a second, the display turns
+  off and comes back when the Pin sees your palm again.
+- The stock music screen redrew its progress wheel ten times a second during
+  playback; Luma redraws it once a second, when the elapsed time changes.
 
 </details>
 
