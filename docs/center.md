@@ -218,7 +218,10 @@ settings.
 
 Tickle stays closed during Pin setup. Once setup finishes, open it normally.
 As a Luma safeguard, launches blocked during setup are discarded, not resumed
-later.
+later. When the Pin is already unlocked, tap your thumb on the Tickle entry
+screen to open Home (typing digits still works as stock). Inside Tickle,
+Settings, Music, world clocks, weather, Messages, Dialer, Photography, and
+closed-hand exit all route to real Pin actions instead of stock prototype stubs.
 
 Fitness records stay on the Pin, and you can review them in its device
 settings. Luma suppresses the stock automatic fitness bug-report uploads.

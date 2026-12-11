@@ -77,8 +77,6 @@ object IronmanHooks {
 
         // Keep stock Tickle regex and schema snapshots aligned with its live flag.
         TickleIntentCompatibilityHooks.install(cl)
-        TickleRealDataHooks.install(cl)
-        TickleLauncherHooks.install(cl)
 
         // Stop stock disabled streaming-TTS calls before their gRPC fallthrough.
         StreamingSpeechFlagHooks.install(cl)

@@ -5,6 +5,7 @@ import android.location.Geocoder
 import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.penumbraos.stockaibus.contract.StockSymbols
@@ -172,6 +173,10 @@ object TickleRealDataHooks {
     // previously converted number with the wrong unit.
     @Volatile
     private var cachedWeather: CachedWeather? = null
+    @Volatile
+    private var cachedWeatherFetchedAtMs: Long? = null
+    @Volatile
+    private var cachedWeatherLastUseCelsius: Boolean? = null
 
     @Volatile
     private var weatherFetchInProgress = false
@@ -535,7 +540,17 @@ object TickleRealDataHooks {
 
     private fun registerWeatherView(view: Any): WeatherViewRegistration =
         synchronized(weatherStateLock) {
+            val nowMs = SystemClock.elapsedRealtime()
+            val currentUseCelsius = useCelsius()
+            val staleByAge = cachedWeatherFetchedAtMs?.let { fetchedAt ->
+                val elapsed = nowMs - fetchedAt
+                elapsed < 0L || elapsed >= TickleWeatherFreshnessPolicy.WEATHER_CACHE_TTL_MS
+            } ?: true
+            if (staleByAge) {
+                cachedWeather = null
+            }
             cachedWeather?.let { cached ->
+                cachedWeatherLastUseCelsius = currentUseCelsius
                 return@synchronized WeatherViewRegistration(cached = cached)
             }
 
@@ -552,6 +567,61 @@ object TickleRealDataHooks {
             WeatherViewRegistration(fetchGeneration = weatherFetchGeneration)
         }
 
+    internal fun refreshLiveWeatherViews(cl: ClassLoader, views: List<Any>) {
+        if (views.isEmpty()) return
+        val currentUseCelsius = useCelsius()
+        val nowMs = SystemClock.elapsedRealtime()
+        val shouldRefresh = TickleWeatherFreshnessPolicy.shouldRefresh(
+            fetchedAtMs = cachedWeatherFetchedAtMs,
+            nowMs = nowMs,
+            lastUseCelsius = cachedWeatherLastUseCelsius,
+            currentUseCelsius = currentUseCelsius,
+        )
+        if (!shouldRefresh) return
+
+        val staleByAge = cachedWeatherFetchedAtMs?.let { fetchedAt ->
+            val elapsed = nowMs - fetchedAt
+            elapsed < 0L || elapsed >= TickleWeatherFreshnessPolicy.WEATHER_CACHE_TTL_MS
+        } ?: true
+
+        val existing = cachedWeather
+        if (!staleByAge && existing != null) {
+            // Only the temperature unit flipped; re-render live views immediately from cached values.
+            cachedWeatherLastUseCelsius = currentUseCelsius
+            views.forEach { queueWeatherViewUpdate(it, existing) }
+            return
+        }
+
+        // Cache expired; trigger one bounded refresh across all tracked views.
+        val generation: Long = synchronized(weatherStateLock) {
+            cachedWeather = null
+            views.forEach { pendingWeatherViews.add(it) }
+            if (weatherFetchInProgress) return
+            weatherFetchInProgress = true
+            weatherFetchGeneration = if (weatherFetchGeneration == Long.MAX_VALUE) {
+                1L
+            } else {
+                weatherFetchGeneration + 1L
+            }
+            weatherFetchGeneration
+        }
+
+        if (!scheduleWeatherFetchTimeout(generation)) return
+        try {
+            fetchWeatherAsync(
+                experiencePrivateClass = cl.loadClass("humane.experience.ExperiencePrivate"),
+                experienceAiAccessClass = cl.loadClass("humane.system.ExperienceAiAccess"),
+                weatherCompletionHandlerClass = cl.loadClass(
+                    "humane.system.ExperienceAiAccess\$WeatherCompletionHandler",
+                ),
+                weatherResponseClass = cl.loadClass(TierASymbols.ProtoKids.WEATHER_RESPONSE),
+                generation = generation,
+            )
+        } catch (_: Throwable) {
+            abortWeatherFetch(generation)
+        }
+    }
+
     private fun completeWeatherFetch(
         generation: Long,
         weather: CachedWeather,
@@ -561,6 +631,8 @@ object TickleRealDataHooks {
                 return@synchronized null
             }
             cachedWeather = weather
+            cachedWeatherFetchedAtMs = SystemClock.elapsedRealtime()
+            cachedWeatherLastUseCelsius = useCelsius()
             weatherFetchInProgress = false
             pendingWeatherViews.drain()
         }

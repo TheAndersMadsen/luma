@@ -115,6 +115,7 @@ object MusicHooks {
             installProviderHooks(provider)
             installStockModelHooks()
             installMusicInterstitialNarrationHook()
+            TickleMusicStatePublisher.install(cl)
 
             installed = true
             Log.w(TAG, "MusicHooks installed (stock music pipeline, Center provider gateway)")

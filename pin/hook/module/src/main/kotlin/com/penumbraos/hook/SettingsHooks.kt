@@ -17,6 +17,7 @@ object SettingsHooks {
         // TcmSilencer.install(cl)
         AndroidConnectivityAdapter.install(cl)
         CellularSettingsCompatibilityHooks.install(cl)
+        SettingsDeepLinkHooks.install(cl)
         // Safety: EsimSettingsHooks relaxes the eSIM QR parser across a
         // prohibited cellular trust boundary.
         // EsimSettingsHooks.install(cl)
