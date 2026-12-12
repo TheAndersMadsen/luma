@@ -32,6 +32,44 @@ const eventFlags = {
   eventType: z.optional(z.string()),
   sealed: z.optional(z.boolean()),
 };
+/**
+ * One step of the reasoning Cosmos kept for an Ai Mic answer
+ * (`assistant::trace::TraceStep`): the shape the live chat streams, so both
+ * render through `AssistantTrace`. INFERRED Luma extension; humane.center
+ * showed an answer and never how it was reached.
+ */
+export const assistantTraceStepSchema = z.object({
+  kind: z.enum(["action", "observation", "answer"]),
+  /** The action's name (`web_search`, `SetTimer`, `Respond`). */
+  name: z.string(),
+  source: z.enum(["device", "server"]),
+  /** The assistant's stated reason for an action or answer. Empty when it gave none. */
+  thought: z.string(),
+  /** An action's arguments, as JSON text. Empty otherwise. */
+  input: z.string(),
+  /** An observation's text, or the spoken answer. */
+  text: z.string(),
+  /** Milliseconds from the start of the run to this step. */
+  elapsed_ms: countSchema,
+});
+export type AssistantTraceStep = z.infer<typeof assistantTraceStepSchema>;
+/** A saved run: Cosmos `GET /notable-events/event/{id}/trace`. */
+export const assistantTraceSchema = z.object({
+  steps: z.array(assistantTraceStepSchema),
+  total_ms: countSchema,
+});
+export type AssistantTrace = z.infer<typeof assistantTraceSchema>;
+/**
+ * A saved run's outline on its My Data row (Cosmos `ai_mic_row`): how many
+ * steps it took, the tools it used in order, and how long it ran. The steps
+ * themselves are read when the wearer opens them.
+ */
+export const aiMicTraceOutlineSchema = z.object({
+  steps: countSchema,
+  tools: z.array(z.string()),
+  totalMs: countSchema,
+});
+export type AiMicTraceOutline = z.infer<typeof aiMicTraceOutlineSchema>;
 export const aiMicDataSchema = z.looseObject({
   ...eventFlags,
   eventData: z.looseObject({
@@ -40,6 +78,7 @@ export const aiMicDataSchema = z.looseObject({
   }),
   vote: z.optional(z.nullable(eventVoteSchema)),
   typedInCenter: z.optional(z.boolean()),
+  trace: z.optional(aiMicTraceOutlineSchema),
 });
 export type AiMicData = z.infer<typeof aiMicDataSchema>;
 export const aiMicRecordSchema = eventEnvelopeSchema(aiMicDataSchema);

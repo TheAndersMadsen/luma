@@ -156,6 +156,90 @@ test("the overview is Cosmos's count from the wearer's own midnight", async () =
   assert.equal(lastRequest().url, "/notable-events/mydata/overview", "an unreadable midnight is not forwarded");
 });
 
+/*
+ * The reasoning Cosmos kept for an Ai Mic answer. How reading it could go
+ * wrong, written before the code:
+ *
+ * 1. The outline Cosmos puts on a row is dropped on the way through, so the
+ *    row never offers its reasoning.
+ * 2. The steps are asked for without the wearer's identity, or under an id
+ *    that was not encoded and so names some other route.
+ * 3. "None was kept" (Cosmos's 404: the setting was off, or the entry is
+ *    gone) is reported as an outage, and the row says "try again" forever.
+ * 4. An outage is reported as "none was kept", and reasoning that exists is
+ *    silently hidden.
+ * 5. A body that is not a saved run reaches the page.
+ */
+const SAVED_RUN = {
+  steps: [
+    { kind: "action", name: "web_search", source: "server", thought: "The band's history is on the web.", input: '{"query":"AC/DC band"}', text: "", elapsed_ms: 420 },
+    { kind: "observation", name: "web_search", source: "server", thought: "", input: "", text: "AC/DC formed in Sydney in 1973.", elapsed_ms: 2100 },
+    { kind: "answer", name: "Respond", source: "server", thought: "", input: "", text: "AC/DC are an Australian rock band.", elapsed_ms: 3900 },
+  ],
+  total_ms: 3900,
+};
+
+test("an Ai Mic row keeps the outline of the reasoning Cosmos saved for it", async () => {
+  const outline = { steps: 3, tools: ["web_search"], totalMs: 3900 };
+  const asked = {
+    uuid: "q-2",
+    userCreatedAt: "2026-12-12T09:00:00.000Z",
+    data: {
+      eventType: "humane.respond",
+      eventData: { request: "Tell me about the AC/DC band", response: "AC/DC are an Australian rock band." },
+      vote: null,
+      trace: outline,
+    },
+  };
+  const older = {
+    uuid: "q-1",
+    userCreatedAt: "2026-12-11T09:00:00.000Z",
+    data: { eventType: "humane.respond", eventData: { request: "Hi", response: "Hello." }, vote: null },
+  };
+  answer = () => ({ status: 200, json: page([asked, older], 2) });
+  const result = await events.getMyData("AI_MIC");
+
+  assert.equal(result.state, "live");
+  assert.deepEqual(result.data.content[0].data.trace, outline);
+  assert.equal(result.data.content[1].data.trace, undefined, "a row with none claims none");
+
+  answer = () => ({ status: 200, json: page([{ ...asked, data: { ...asked.data, trace: { steps: "three" } } }], 1) });
+  const malformed = await events.getMyData("AI_MIC");
+  assert.equal(malformed.state, "degraded", "an outline that is not one is not shown as one");
+});
+
+test("an answer's reasoning is read from Cosmos for the signed-in wearer", async () => {
+  answer = () => ({ status: 200, json: SAVED_RUN });
+  const result = await events.getEventTrace("q/2?x");
+
+  const request = lastRequest();
+  assert.equal(request.method, "GET");
+  assert.equal(request.url, "/notable-events/event/q%2F2%3Fx/trace");
+  assert.equal(request.headers["x-forwarded-client-cert"], "U:wearer-1");
+  assert.equal(request.headers["x-cosmos-edge-token"], "edge-proof");
+  assert.equal(result.state, "live");
+  assert.deepEqual(result.data, SAVED_RUN);
+});
+
+test("no saved reasoning is an answer, and an outage is not that answer", async () => {
+  answer = () => ({ status: 404, json: undefined });
+  const none = await events.getEventTrace("q-1");
+  assert.equal(none.state, "live", "Cosmos answered: it kept none for this entry");
+  assert.equal(none.data, null);
+  assert.equal(none.degraded, events.NO_REASONING_KEPT);
+
+  answer = () => ({ status: 503, json: undefined });
+  const outage = await events.getEventTrace("q-2");
+  assert.equal(outage.state, "degraded");
+  assert.equal(outage.data, null);
+  assert.notEqual(outage.degraded, events.NO_REASONING_KEPT);
+
+  answer = () => ({ status: 200, json: { steps: [{ kind: "thinking" }], total_ms: 1 } });
+  const malformed = await events.getEventTrace("q-2");
+  assert.equal(malformed.state, "degraded", "a body that is not a saved run is not rendered");
+  assert.equal(malformed.data, null);
+});
+
 test("no My Data read opens a gRPC connection", () => {
   assert.equal(grpcConnections, 0);
 });

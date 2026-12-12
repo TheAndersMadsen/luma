@@ -8,6 +8,8 @@
  *   DELETE /notable-events/event/{id}                Forget
  *   POST   /notable-events/event/{id}/feedback       the Ai Mic vote
  *   DELETE /notable-events/event/{id}/feedback       withdraw the vote
+ *   GET    /notable-events/event/{id}/trace          how an Ai Mic answer was
+ *                                                    reached (Luma's, INFERRED)
  *
  * Cosmos decides which events belong to a domain, opens them, renames and
  * groups them, and counts them. This module forwards the wearer's identity and
@@ -21,8 +23,13 @@
  * that feed the food events.
  */
 
-import type { DomainRecord, EventVote, MyDataOverviewEntry } from "@/lib/contracts/events";
-import { cosmosOverviewSchema, domainRecordSchemas, eventVoteResultSchema } from "@/lib/contracts/events";
+import type { AssistantTrace, DomainRecord, EventVote, MyDataOverviewEntry } from "@/lib/contracts/events";
+import {
+  assistantTraceSchema,
+  cosmosOverviewSchema,
+  domainRecordSchemas,
+  eventVoteResultSchema,
+} from "@/lib/contracts/events";
 import type { SpringPage } from "@/lib/contracts/pagination";
 import { deletedSchema, springPageSchema } from "@/lib/contracts/pagination";
 import { parseResponse } from "@/lib/contracts/parse";
@@ -246,6 +253,33 @@ export async function setEventVote(
   } catch (error) {
     if (error instanceof CosmosHttpError && error.status === 404)
       return live(null, EVENT_GONE);
+    return failedWebapi(null, error);
+  }
+}
+
+/** Cosmos holds no reasoning for this entry. */
+export const NO_REASONING_KEPT = "No reasoning is saved for this entry.";
+
+/**
+ * How the assistant reached one Ai Mic answer: the steps Cosmos kept for it
+ * while the wearer's `traces` privacy setting was on. `null` with a live state
+ * and {@link NO_REASONING_KEPT} means Cosmos answered that it holds none: the
+ * setting was off when the entry was asked, or the entry is gone.
+ */
+export async function getEventTrace(
+  eventIdentifier: string,
+): Promise<Sourced<AssistantTrace | null>> {
+  if (!COSMOS_WEBAPI_ENABLED) return unconfigured(null, "empty", WEBAPI_UNSET);
+  try {
+    return live(
+      parseResponse(
+        assistantTraceSchema,
+        await webapiGet(`/notable-events/event/${encodeURIComponent(eventIdentifier)}/trace`),
+      ),
+    );
+  } catch (error) {
+    if (error instanceof CosmosHttpError && error.status === 404)
+      return live(null, NO_REASONING_KEPT);
     return failedWebapi(null, error);
   }
 }

@@ -49,6 +49,9 @@ mod look_tests;
 #[path = "aibus_privacy_tests.rs"]
 mod privacy_tests;
 #[cfg(test)]
+#[path = "aibus_trace_tests.rs"]
+mod trace_tests;
+#[cfg(test)]
 #[path = "aibus_vision_tests.rs"]
 mod vision_tests;
 #[cfg(test)]
@@ -1236,6 +1239,68 @@ impl AiBusMain {
         self.store.clone()
     }
 
+    /// One plaintext `Understand` exchange: the run's responses as the engine
+    /// produces them.
+    ///
+    /// The gRPC handler wraps this for a Pin's call. Center's chat and the
+    /// trace endpoints (`http::demo`) call it directly: no Pin uploads a
+    /// history entry for their turns, and the chat records its own.
+    pub(crate) async fn run_understand(
+        &self,
+        request: Request<pb::SynapseUnderstandingRequest>,
+    ) -> Result<Response<BoxStream<pb::SynapseUnderstandingResponse>>, Status> {
+        // Resolve the caller's account verdict before the turn: Cosmos gates every
+        // dispatched action on it, and a degraded account rewrites the ReAct chain
+        // into a canned local experience rather than going silent.
+        let entitlement = self.entitlement_for(&request);
+        let mut tools = self.tool_context(&request);
+        let web_history = request
+            .extensions()
+            .get::<crate::assistant::engine::WebChatHistory>()
+            .map(|history| history.0.clone());
+        // Drive the ReAct engine (recreated from cosmos's serverside logic) and
+        // stream the transcript + final answer as it is produced.
+        let req = request.into_inner();
+        // The wearer's own position, when the device sent one, so the
+        // location-taking tools do not have to invent a coordinate.
+        tools.location = req.location.as_ref().map(|l| (l.latitude, l.longitude));
+        let engine = self.engine.for_request(entitlement, tools);
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        tokio::spawn(async move { engine.run_with_web_history(req, tx, web_history).await });
+        Ok(Response::new(Box::pin(
+            tokio_stream::wrappers::ReceiverStream::new(rx),
+        )))
+    }
+
+    /// One bidirectional session over the Pin's request stream.
+    ///
+    /// Each run's reasoning is saved for My Data as it crosses the stream
+    /// (`assistant::trace`): the session itself is unchanged.
+    fn run_bidi<S>(
+        &self,
+        entitlement: crate::services::gates::Entitlement,
+        tools: crate::assistant::catalog::ToolContext,
+        inbound: S,
+    ) -> BoxStream<pb::StreamingUnderstandResponse>
+    where
+        S: tonic::codegen::tokio_stream::Stream<
+                Item = Result<pb::StreamingUnderstandRequest, Status>,
+            > + Send
+            + 'static,
+    {
+        let recorder = crate::assistant::trace::SessionRecorder::new(
+            self.store.clone(),
+            tools.principal.clone(),
+        );
+        let session = crate::assistant::bidi::BidiSession::spawn_with(
+            self.engine.model(),
+            entitlement,
+            tools,
+            recorder.inbound(inbound),
+        );
+        recorder.outbound(session)
+    }
+
     /// Wearer-scoped context for the server-side tools this turn may call.
     ///
     /// Tools like `recall_memory` read the wearer's own saved notes, so they need
@@ -2091,30 +2156,20 @@ impl AiBusService for AiBusMain {
 
     type UnderstandStream = BoxStream<pb::SynapseUnderstandingResponse>;
 
+    /// A Pin's plaintext `Understand`: [`AiBusMain::run_understand`], with the
+    /// run's reasoning saved for My Data on its way out (`assistant::trace`).
     async fn understand(
         &self,
         request: Request<pb::SynapseUnderstandingRequest>,
     ) -> Result<Response<Self::UnderstandStream>, Status> {
-        // Resolve the caller's account verdict before the turn: Cosmos gates every
-        // dispatched action on it, and a degraded account rewrites the ReAct chain
-        // into a canned local experience rather than going silent.
-        let entitlement = self.entitlement_for(&request);
-        let mut tools = self.tool_context(&request);
-        let web_history = request
-            .extensions()
-            .get::<crate::assistant::engine::WebChatHistory>()
-            .map(|history| history.0.clone());
-        // Drive the ReAct engine (recreated from cosmos's serverside logic) and
-        // stream the transcript + final answer as it is produced.
-        let req = request.into_inner();
-        // The wearer's own position, when the device sent one, so the
-        // location-taking tools do not have to invent a coordinate.
-        tools.location = req.location.as_ref().map(|l| (l.latitude, l.longitude));
-        let engine = self.engine.for_request(entitlement, tools);
-        let (tx, rx) = tokio::sync::mpsc::channel(16);
-        tokio::spawn(async move { engine.run_with_web_history(req, tx, web_history).await });
-        Ok(Response::new(Box::pin(
-            tokio_stream::wrappers::ReceiverStream::new(rx),
+        let recorder = crate::assistant::trace::Recorder::for_request(
+            &self.store,
+            crate::auth::principal(&request).map(|caller| caller.expose_for_authorization()),
+            request.get_ref(),
+        );
+        let responses = self.run_understand(request).await?.into_inner();
+        Ok(Response::new(crate::assistant::trace::recorded(
+            recorder, responses,
         )))
     }
 
@@ -2216,14 +2271,26 @@ impl AiBusService for AiBusMain {
         // back to a web search on exactly the questions the Pin is best placed to
         // answer.
         tools.location = inner.location.as_ref().map(|l| (l.latitude, l.longitude));
+        // The run's reasoning, saved for My Data before its answer is sealed
+        // and sent (`assistant::trace`).
+        let recorder = crate::assistant::trace::Recorder::for_request(
+            &self.store,
+            tools.principal.as_deref(),
+            &inner,
+        );
         let engine = self.engine.for_request(entitlement, tools);
         let keys = self.keys.clone();
         let directory = self.directory.clone();
-        let (plain_tx, mut plain_rx) = tokio::sync::mpsc::channel(16);
+        let (plain_tx, plain_rx) = tokio::sync::mpsc::channel(16);
         let (tx, rx) = tokio::sync::mpsc::channel(16);
         tokio::spawn(async move { engine.run(inner, plain_tx).await });
+        let mut plain = crate::assistant::trace::recorded(
+            recorder,
+            tokio_stream::wrappers::ReceiverStream::new(plain_rx),
+        );
         tokio::spawn(async move {
-            while let Some(msg) = plain_rx.recv().await {
+            use tokio_stream::StreamExt as _;
+            while let Some(msg) = plain.next().await {
                 let sealed = match msg {
                     Ok(m) => {
                         let encoded = m.encode_to_vec();
@@ -2307,13 +2374,11 @@ impl AiBusService for AiBusMain {
         // for, so `recall_memory` could never work here.
         let entitlement = self.entitlement_for(&request);
         let tools = self.tool_context(&request);
-        let stream = crate::assistant::bidi::BidiSession::spawn(
-            self.engine.model(),
+        Ok(Response::new(self.run_bidi(
             entitlement,
             tools,
             request.into_inner(),
-        );
-        Ok(Response::new(Box::pin(stream)))
+        )))
     }
 
     async fn server_stateful_understand(

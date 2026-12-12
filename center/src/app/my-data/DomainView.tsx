@@ -1,5 +1,6 @@
 "use client";
 
+import { SavedAssistantTrace } from "@/components/AssistantTrace";
 import { DataRow, DetailView } from "@/components/DetailView";
 import { MusicArtwork } from "@/components/MusicArtwork";
 import { MusicProviderIcon } from "@/components/MusicProviderIcon";
@@ -13,7 +14,8 @@ import type { AiMicRecord, MusicRecord, PhoneCallRecord, TranslationRecord } fro
 import { albumTint, callDisplayName, callSummary, formatTimestamp, isSealedEvent } from "@/lib/format";
 import { musicPresentation, musicProviderLabel } from "@/lib/musicActivityPresentation";
 import { useMyData, useMyDataSearch, type MyDataPageData, type SearchableDomain } from "@/lib/queries";
-import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import search from "./myDataSearch.module.css";
 
@@ -76,6 +78,34 @@ const SESSION_EXPIRED = (
   </StatusMessage>
 );
 
+const TRUTHY_SETTING = new Set(["true", "1", "on", "enabled", "yes"]);
+
+/**
+ * Only when Ai Mic has history rows and none yet carry saved reasoning: check
+ * whether Cosmos's `traces` privacy switch is off so the wearer isn't left
+ * wondering why past/new answers don't show thought traces.
+ */
+function useReasoningOffSignpost(enabled: boolean): boolean {
+  const { data } = useQuery({
+    queryKey: ["settings-privacy"],
+    enabled,
+    queryFn: async () => {
+      const res = await fetch("/api/settings/privacy", { cache: "no-store" });
+      if (!res.ok) throw new Error(`/api/settings/privacy → ${res.status}`);
+      return (await res.json()) as {
+        state?: string;
+        settings?: Array<{ name: string; value: string }>;
+      };
+    },
+    staleTime: 10_000,
+    retry: false,
+  });
+  if (!enabled || !data || data.state !== "live" || !Array.isArray(data.settings)) return false;
+  const traces = data.settings.find((setting) => setting.name === "traces");
+  if (!traces) return false;
+  return !TRUTHY_SETTING.has(traces.value.trim().toLowerCase());
+}
+
 /**
  * One component for all four My Data detail views. Cosmos hands every row in
  * the recovered `{uuid, userCreatedAt, data: {eventData}}` shape, already
@@ -105,6 +135,13 @@ export function DomainView<K extends Domain>({
   const matches = useMyDataSearch(searchable ? domain : null, searching ? term : "");
   const queryClient = useQueryClient();
   const title = TITLES[domain];
+  const loadedRows = uniqueRows((data?.pages ?? []).flatMap((page) => page.data));
+  const needsReasoningSignpost =
+    domain === "AI_MIC" &&
+    !searching &&
+    loadedRows.length > 0 &&
+    !loadedRows.some((row) => Boolean((row as AiMicRecord).data.trace?.steps));
+  const showReasoningOffNotice = useReasoningOffSignpost(needsReasoningSignpost);
 
   /**
    * A row the backend confirmed is gone.
@@ -132,6 +169,7 @@ export function DomainView<K extends Domain>({
         : prev;
     queryClient.setQueryData(["mydata", domain], without);
     queryClient.setQueriesData({ queryKey: ["mydata-search", domain] }, without);
+    queryClient.removeQueries({ queryKey: ["mydata-trace", uuid] });
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["mydata", domain] }),
       queryClient.invalidateQueries({ queryKey: ["mydata-search", domain] }),
@@ -282,6 +320,17 @@ export function DomainView<K extends Domain>({
   return (
     <DetailView title={title}>
       {searchField}
+      {showReasoningOffNotice ? (
+        <div className={styles.traceNotice}>
+          <StatusMessage tone="info" inline>
+            Saved reasoning is off. Turn on Save diagnostics &amp; reasoning in{" "}
+            <Link href="/settings/privacy" className={styles.traceNoticeLink}>
+              Privacy &amp; data
+            </Link>{" "}
+            to keep how future answers are reached.
+          </StatusMessage>
+        </div>
+      ) : null}
       {rows.map(renderRow)}
       {hasNextPage ? (
         <div className={styles.moreRow}>
@@ -306,6 +355,7 @@ export function DomainView<K extends Domain>({
 
     if (domain === "AI_MIC") {
       const row = record as AiMicRecord;
+      const traceOutline = !sealed && row.data.trace && row.data.trace.steps > 0 ? row.data.trace : undefined;
       return (
         <DataRow
           key={row.uuid}
@@ -325,6 +375,7 @@ export function DomainView<K extends Domain>({
               row.data.eventData.response
             )
           }
+          extra={traceOutline ? <SavedAssistantTrace uuid={row.uuid} outline={traceOutline} /> : undefined}
           timestamp={timestamp}
           votable
           vote={row.data.vote ?? null}

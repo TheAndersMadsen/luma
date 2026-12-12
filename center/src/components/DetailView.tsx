@@ -88,6 +88,7 @@ export function DataRow({
   icon,
   primary,
   secondary,
+  extra,
   timestamp,
   votable = false,
   vote = null,
@@ -105,6 +106,8 @@ export function DataRow({
   icon: React.ReactNode;
   primary: React.ReactNode;
   secondary?: React.ReactNode;
+  /** Optional inline detail beneath the primary/secondary text (e.g. saved Ai Mic reasoning). */
+  extra?: React.ReactNode;
   timestamp: string;
   votable?: boolean;
   /** The wearer's current vote on this answer, `null` when they gave none. */
@@ -231,6 +234,8 @@ export function DataRow({
           </div>
           <span className={styles.contentDate}>{timestamp}</span>
         </div>
+
+        {extra}
 
         {/*
           Actions sit under the text across the full row width: votes left,

@@ -23,7 +23,7 @@ const WEARER: &str = "U:revived-privacy-pin";
 const OTHER: &str = "U:other-privacy-pin";
 const PRIVATE_PLACE: &str = "PRIVATE-ANCHOR-MARINA";
 
-fn caller<T>(body: T, principal: &str) -> Request<T> {
+pub(super) fn caller<T>(body: T, principal: &str) -> Request<T> {
     let mut request = Request::new(body);
     request.extensions_mut().insert(
         cosmos_core::AuthenticatedPrincipal::from_edge(principal).expect("fixture principal"),
@@ -31,7 +31,7 @@ fn caller<T>(body: T, principal: &str) -> Request<T> {
     request
 }
 
-async fn set_privacy(store: &SharedStore, principal: &str, name: &str, enabled: bool) {
+pub(super) async fn set_privacy(store: &SharedStore, principal: &str, name: &str, enabled: bool) {
     let privacy = PublicPrivacy::default().with_store(store.clone());
     let value = if enabled { "on" } else { "off" };
     privacy
@@ -86,7 +86,7 @@ impl ChatModel for RecordingModel {
     }
 }
 
-fn service(store: SharedStore, model: Arc<dyn ChatModel>) -> AiBusMain {
+pub(super) fn service(store: SharedStore, model: Arc<dyn ChatModel>) -> AiBusMain {
     AiBusMain {
         engine: Arc::new(crate::assistant::engine::Engine::new(model)),
         keys: Default::default(),

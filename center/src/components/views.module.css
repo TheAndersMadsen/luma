@@ -281,6 +281,20 @@
   padding-top: 4px;
 }
 
+.traceNotice {
+  margin-bottom: 12px;
+}
+
+.traceNoticeLink {
+  color: var(--luma-colors-apollo-base);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.traceNoticeLink:hover {
+  color: var(--luma-colors-white);
+}
+
 .moreRow {
   display: flex;
   justify-content: center;

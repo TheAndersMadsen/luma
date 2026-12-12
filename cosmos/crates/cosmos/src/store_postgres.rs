@@ -36,11 +36,11 @@ use sqlx::{Row, postgres::PgPoolOptions};
 use std::collections::HashMap;
 
 use crate::store::{
-    CaptureMetadata, ContactRecord, ContactSnapshot, DeletionRecord, EncryptedContactRecord,
-    EventFilter, EventSearchIndex, EventVote, MAX_PENDING_MEMORY_CREATES, MemoryKind, MemoryRecord,
-    MemorySummary, NewMemory, NewNote, NotableEventRecord, NoteRecord, NoteSource,
-    PendingMemoryCreate, SearchableNote, Store, StoreError, StorePage, SyncTime, UploadState,
-    Written,
+    AssistantTraceLink, AssistantTraceRecord, CaptureMetadata, ContactRecord, ContactSnapshot,
+    DeletionRecord, EncryptedContactRecord, EventFilter, EventSearchIndex, EventVote,
+    MAX_PENDING_MEMORY_CREATES, MemoryKind, MemoryRecord, MemorySummary, NewMemory, NewNote,
+    NotableEventRecord, NoteRecord, NoteSource, PendingMemoryCreate, SearchableNote, Store,
+    StoreError, StorePage, SyncTime, UploadState, Written,
 };
 
 /// Connection string. Unset means this deployment stays on the in-memory store.
@@ -132,6 +132,11 @@ pub(crate) const STORE_MIGRATIONS: &[EmbeddedMigration] = &[
         "0007_consolidation.sql",
         include_str!("../../../migrations/0007_consolidation.sql"),
     ),
+    EmbeddedMigration::new(
+        10,
+        "0010_assistant_traces.sql",
+        include_str!("../../../migrations/0010_assistant_traces.sql"),
+    ),
 ];
 
 /// Statements this history is allowed to remove data with, frozen verbatim.
@@ -164,9 +169,20 @@ fn data_removals_enabled() -> bool {
 /// Recognises a row-removing statement by verb on normalized text, the same way
 /// `every_migration_statement_is_restart_safe_and_non_destructive` does, so the
 /// runtime and the gate cannot drift into disagreeing about what is destructive.
+/// Collapse a migration statement's executable SQL, skipping leading `--`
+/// comment lines so English prose in comments (e.g. "deleted with its event")
+/// is never misclassified as a data-removal verb.
+fn sql_without_line_comments(statement: &str) -> String {
+    statement
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn statement_removes_data(statement: &str) -> bool {
-    let normalized = statement.split_whitespace().collect::<Vec<_>>().join(" ");
-    let padded = format!(" {} ", normalized.to_uppercase());
+    let padded = format!(" {} ", sql_without_line_comments(statement).to_uppercase());
     [" DELETE ", " TRUNCATE ", " DROP "]
         .iter()
         .any(|verb| padded.contains(verb))
@@ -176,12 +192,7 @@ fn statement_removes_data(statement: &str) -> bool {
 /// counted instead. `None` for any other removal, which cannot be counted.
 fn removal_count_query(statement: &str) -> Option<String> {
     const DELETE: &str = "DELETE FROM ";
-    let sql = statement
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("--"))
-        .flat_map(str::split_whitespace)
-        .collect::<Vec<_>>()
-        .join(" ");
+    let sql = sql_without_line_comments(statement);
     let sql = sql.trim_end_matches(';').trim_end();
     sql.get(..DELETE.len())
         .filter(|verb| verb.eq_ignore_ascii_case(DELETE))
@@ -1934,6 +1945,15 @@ impl Store for PostgresStore {
         .execute(&mut *tx)
         .await
         .map_err(|_| StoreError::Unavailable)?;
+        // And the reasoning saved for it, in the same transaction.
+        sqlx::query(
+            "DELETE FROM cosmos_assistant_trace WHERE principal = $1 AND event_identifier = $2",
+        )
+        .bind(principal)
+        .bind(event_identifier)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| StoreError::Unavailable)?;
         tx.commit().await.map_err(|_| StoreError::Unavailable)?;
         Ok(affected > 0)
     }
@@ -2059,6 +2079,146 @@ impl Store for PostgresStore {
             .collect())
     }
 
+    async fn put_assistant_trace(
+        &self,
+        principal: &str,
+        trace: &AssistantTraceRecord,
+        unclaimed_before: SyncTime,
+    ) -> Written<()> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| StoreError::Unavailable)?;
+        // Only this principal's rows, and only ones no history entry claimed.
+        sqlx::query(
+            "DELETE FROM cosmos_assistant_trace
+              WHERE principal = $1
+                AND event_identifier IS NULL
+                AND (recorded_seconds, recorded_nanos) < ($2::bigint, $3::integer)",
+        )
+        .bind(principal)
+        .bind(unclaimed_before.seconds())
+        .bind(unclaimed_before.nanos())
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| StoreError::Unavailable)?;
+        // The upsert leaves `event_identifier` alone, so a run saved again
+        // keeps the entry that claimed it.
+        sqlx::query(
+            "INSERT INTO cosmos_assistant_trace
+                (principal, run_id, recorded_seconds, recorded_nanos, trace)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (principal, run_id) DO UPDATE SET
+                recorded_seconds = EXCLUDED.recorded_seconds,
+                recorded_nanos = EXCLUDED.recorded_nanos,
+                trace = EXCLUDED.trace",
+        )
+        .bind(principal)
+        .bind(&trace.run_id)
+        .bind(trace.recorded.seconds())
+        .bind(trace.recorded.nanos())
+        .bind(&trace.trace)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| StoreError::Unavailable)?;
+        tx.commit().await.map_err(|_| StoreError::Unavailable)
+    }
+
+    async fn attach_assistant_traces(
+        &self,
+        principal: &str,
+        links: &[AssistantTraceLink],
+    ) -> Written<usize> {
+        if links.is_empty() {
+            return Ok(0);
+        }
+        let requested_events: Vec<&str> = links
+            .iter()
+            .map(|link| link.event_identifier.as_str())
+            .collect();
+        // Lock `cosmos_event` BEFORE `cosmos_assistant_trace`, the same order
+        // `migrate`, `delete_event`, and `purge_account` take. Locking the
+        // trace table first as an UPDATE target while checking `cosmos_event`
+        // in an EXISTS subquery deadlocks against `migrate()`'s `ALTER TABLE
+        // cosmos_event` + `CREATE INDEX ... ON cosmos_assistant_trace`.
+        // `FOR KEY SHARE` also holds the matched events against a racing Forget
+        // until the attachment commits.
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| StoreError::Unavailable)?;
+        let existing: std::collections::HashSet<String> = sqlx::query_scalar(
+            "SELECT event_identifier FROM cosmos_event
+              WHERE principal = $1 AND event_identifier = ANY($2::text[])
+                FOR KEY SHARE",
+        )
+        .bind(principal)
+        .bind(&requested_events)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| StoreError::Unavailable)?
+        .into_iter()
+        .collect();
+        let mut run_ids = Vec::new();
+        let mut event_identifiers = Vec::new();
+        for link in links {
+            if existing.contains(&link.event_identifier) {
+                run_ids.push(link.run_id.as_str());
+                event_identifiers.push(link.event_identifier.as_str());
+            }
+        }
+        if run_ids.is_empty() {
+            tx.commit().await.map_err(|_| StoreError::Unavailable)?;
+            return Ok(0);
+        }
+        let affected = sqlx::query(
+            "UPDATE cosmos_assistant_trace AS saved
+                SET event_identifier = link.event_identifier
+               FROM UNNEST($2::text[], $3::text[]) AS link(run_id, event_identifier)
+              WHERE saved.principal = $1
+                AND saved.run_id = link.run_id",
+        )
+        .bind(principal)
+        .bind(&run_ids)
+        .bind(&event_identifiers)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| StoreError::Unavailable)?
+        .rows_affected();
+        tx.commit().await.map_err(|_| StoreError::Unavailable)?;
+        Ok(affected as usize)
+    }
+
+    async fn assistant_traces(
+        &self,
+        principal: &str,
+        event_identifiers: &[String],
+    ) -> Written<HashMap<String, String>> {
+        if event_identifiers.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = sqlx::query(
+            "SELECT event_identifier, trace FROM cosmos_assistant_trace \
+              WHERE principal = $1 AND event_identifier = ANY($2::text[])",
+        )
+        .bind(principal)
+        .bind(event_identifiers)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| StoreError::Unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                (
+                    row.get::<String, _>("event_identifier"),
+                    row.get::<String, _>("trace"),
+                )
+            })
+            .collect())
+    }
+
     /// Last writer wins for this `(principal, kind)`: a set RPC carries the
     /// wearer's whole list, and the proto gives its items no id to merge on.
     ///
@@ -2176,6 +2336,7 @@ const PRINCIPAL_TABLES: &[&str] = &[
     "cosmos_note",
     "cosmos_event",
     "cosmos_event_feedback",
+    "cosmos_assistant_trace",
     "cosmos_sync_cursor",
     "cosmos_account_blob",
 ];
@@ -2237,6 +2398,7 @@ mod tests {
                 (4, "0004_listing.sql"),
                 (5, "0005_device_status_namespacing.sql"),
                 (7, "0007_consolidation.sql"),
+                (10, "0010_assistant_traces.sql"),
                 (2, "0002_enrollment.sql"),
                 (8, "0008_account_passcode.sql"),
                 (9, "0009_single_pin.sql"),
@@ -2294,6 +2456,7 @@ mod tests {
             ("0007_consolidation.sql", 5),
             ("0008_account_passcode.sql", 1),
             ("0009_single_pin.sql", 1),
+            ("0010_assistant_traces.sql", 2),
         ];
         for migration in all_migrations() {
             let statements = migration.statements().collect::<Vec<_>>();
@@ -2350,6 +2513,8 @@ mod tests {
                 "CREATE TABLE IF NOT EXISTS cosmos_pending_memory_create (",
                 "CREATE TABLE IF NOT EXISTS cosmos_event_feedback (",
                 "CREATE INDEX IF NOT EXISTS cosmos_event_type_recent",
+                "CREATE TABLE IF NOT EXISTS cosmos_assistant_trace (",
+                "CREATE INDEX IF NOT EXISTS cosmos_assistant_trace_event",
             ]
         );
     }
@@ -3181,6 +3346,12 @@ mod contract_tests {
     async fn event_feedback_upsert_and_delete_are_principal_scoped() {
         let Some(store) = store().await else { return };
         contract::event_feedback_upsert_and_delete_are_principal_scoped(&store).await;
+    }
+
+    #[tokio::test]
+    async fn assistant_traces_follow_their_history_entry() {
+        let Some(store) = store().await else { return };
+        contract::assistant_traces_follow_their_history_entry(&store).await;
     }
 
     #[tokio::test]

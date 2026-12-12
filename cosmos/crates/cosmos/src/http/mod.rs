@@ -860,14 +860,10 @@ mod tests {
         assert_eq!(account(&asserted).err(), Some(StatusCode::UNAUTHORIZED));
     }
 
-    /// The same property over the wire, on the route Center actually calls.
-    // Same endpoint used by Center typed chat and transcribed voice. Failures:
-    // model-prose answers miss TRANSLATION, a device action cannot execute in
-    // Center, duplicate records appear, or another account sees the event.
-    #[tokio::test]
-    async fn center_one_off_translation_returns_an_answer_and_archives_one_confirmed_result() {
+    /// One turn typed in Center's chat, "Translate hello to Polish.", answered
+    /// by a scripted translator: the stream Center relays.
+    async fn center_chat_translation(store: &crate::store::SharedStore) -> String {
         use crate::assistant::llm::{ChatResponse, MockChatModel};
-        let store = fresh_store();
         let translation = crate::services::aibus_extra::Speech::with_dependencies(
             Default::default(),
             Arc::new(MockChatModel::new(vec![ChatResponse {
@@ -907,7 +903,74 @@ mod tests {
         let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
             .await
             .unwrap();
-        let stream = String::from_utf8(bytes.to_vec()).unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    /// A turn typed in Center's chat has no Pin to upload its history entry,
+    /// so Cosmos records the entry and, when the wearer keeps reasoning, the
+    /// steps beside it. Failures: reasoning kept without the setting, kept
+    /// under an entry of its own that Forget cannot reach, or lost because the
+    /// entry did not exist yet.
+    #[tokio::test]
+    async fn a_center_chat_turn_keeps_its_reasoning_beside_the_entry_cosmos_records() {
+        use prost::Message as _;
+        let account = crate::web_api::DEMO_PRINCIPAL;
+        let typed_turns = |store: crate::store::SharedStore| async move {
+            let turns: Vec<String> = store
+                .query_events(account, "humane.respond", "", None, None, 10)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|event| event.originator_identifier == CENTER_CHAT_ORIGINATOR)
+                .map(|event| event.event_identifier)
+                .collect();
+            let kept = store.assistant_traces(account, &turns).await.unwrap();
+            (turns, kept)
+        };
+
+        // The default keeps the turn and no reasoning.
+        let store = fresh_store();
+        center_chat_translation(&store).await;
+        let (turns, kept) = typed_turns(store.clone()).await;
+        assert_eq!(turns.len(), 1);
+        assert!(kept.is_empty());
+
+        let store = fresh_store();
+        let keeps = cosmos_protocol::privacy::grpc::r#pub::GetSettingsResponse {
+            settings: vec![cosmos_protocol::privacy::grpc::common::PrivacySettingInfo {
+                name: "traces".into(),
+                value: "on".into(),
+                ..Default::default()
+            }],
+        };
+        store
+            .put_account_blob(
+                account,
+                crate::store::AccountBlobKind::PrivacySettings,
+                &keeps.encode_to_vec(),
+            )
+            .await
+            .unwrap();
+        center_chat_translation(&store).await;
+        let (turns, kept) = typed_turns(store.clone()).await;
+        assert_eq!(turns.len(), 1);
+        let steps: serde_json::Value = serde_json::from_str(&kept[&turns[0]]).unwrap();
+        assert_eq!(steps["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(steps["steps"][0]["kind"], "answer");
+        assert_eq!(steps["steps"][0]["text"], "cześć");
+        // Forgetting the turn forgets how it was reached.
+        assert!(store.delete_event(account, &turns[0]).await.unwrap());
+        assert!(typed_turns(store).await.1.is_empty());
+    }
+
+    /// The same property over the wire, on the route Center actually calls.
+    // Same endpoint used by Center typed chat and transcribed voice. Failures:
+    // model-prose answers miss TRANSLATION, a device action cannot execute in
+    // Center, duplicate records appear, or another account sees the event.
+    #[tokio::test]
+    async fn center_one_off_translation_returns_an_answer_and_archives_one_confirmed_result() {
+        let store = fresh_store();
+        let stream = center_chat_translation(&store).await;
         assert!(stream.contains("cześć"), "{stream}");
         assert!(
             !stream.contains("\"name\":\"Translate\""),

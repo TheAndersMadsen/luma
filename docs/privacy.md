@@ -4,8 +4,11 @@
 
 
 Luma sends no telemetry to its maintainer. It has no external crash reporting
-and no analytics. If you turn on **Save diagnostics**, your own server keeps
-the latest content-free assistant outcome for you to review in Center.
+and no analytics. If you turn on **Save diagnostics & reasoning**, your own
+server keeps the latest content-free assistant outcome plus each new Ai Mic
+answer's step-by-step reasoning and tool calls for you to review in
+**My Data → Ai Mic** (scrubbing location unless location saving is also on, and
+erasing them with **Forget** or account deletion).
 
 Production exposes content-free Prometheus metrics for route, transport,
 model use and provenance, terminal state, duration, tool outcomes, and the
