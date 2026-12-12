@@ -10,11 +10,19 @@ import { SourceBadge } from "./Status";
 import { useFloatingAssistant } from "./FloatingAssistant";
 import { UpdateBanner } from "./UpdateBanner";
 
-/** The four tabs. Memories is the root route, not /memories. */
+/**
+ * The experience tabs. Memories is the root route, not /memories.
+ *
+ * The recovered stock nav carried four: Memories, Captures, Notes, My Data.
+ * Health is a Luma addition — humane.center had a Wellness/Health page but gated
+ * it behind a per-user `healthPage` allowlist, so its place in this nav is
+ * INFERRED. It sits with the content tabs, ahead of the My Data utility surface.
+ */
 export const EXPERIENCE_TABS = [
   { label: "Memories", href: "/" },
   { label: "Captures", href: "/captures" },
   { label: "Notes", href: "/notes" },
+  { label: "Health", href: "/health" },
   { label: "My Data", href: "/my-data" },
 ] as const;
 

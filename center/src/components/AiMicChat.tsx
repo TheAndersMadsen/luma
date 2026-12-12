@@ -622,7 +622,7 @@ export function AiMicChat({
           const answerThought = (answerStep?.thought ?? "").trim();
           const hasTrace = timeline.length > 0 || answerThought.length > 0;
           const summaryLabel =
-            (actionCount > 0 ? (actionCount === 1 ? "1 tool" : `${actionCount} tools`) : "Trace") +
+            (actionCount > 0 ? (actionCount === 1 ? "1 tool" : `${actionCount} tools`) : "Reasoning") +
             (totalLabel ? ` · ${totalLabel}` : "");
           return (
             <article key={t.id} className={`${styles.turn} ${t.role === "you" ? styles.you : ""}`}>
@@ -657,7 +657,10 @@ export function AiMicChat({
                 {t.role === "cosmos" && !t.streaming && t.text ? (
                   <>
                     {hasTrace ? (
-                      <details className={styles.trace}>
+                      /* Open by default: the trace is the point. Collapsed, the
+                         owner asked "where are the thought traces?" — so the
+                         reasoning and tool calls show on arrival, collapsible. */
+                      <details className={styles.trace} open>
                         <summary>{summaryLabel}</summary>
                         <ol>
                           <TimelineItems steps={t.steps} />
