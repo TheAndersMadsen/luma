@@ -123,6 +123,56 @@ export function useNutritionGlance(): { summary: NutritionGlance | null; isLoadi
   return { summary: isLive ? summarizeNutrition(data?.intake) : null, isLoading };
 }
 
+function entryNutrientValue(entry: FoodLogEntry, type: NutrientType): number | null {
+  for (let index = entry.nutritionInfo.length - 1; index >= 0; index -= 1) {
+    const info = entry.nutritionInfo[index];
+    if (info && info.nutrientType === type) {
+      return info.value * entry.servingsConsumed;
+    }
+  }
+  return null;
+}
+
+function formatGrams(value: number): string {
+  const rounded = Number(value.toFixed(1));
+  return rounded.toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
+function formatEntryDetails(entry: FoodLogEntry): { headline: string; subline: string | null } {
+  const servings =
+    entry.servingsConsumed === 1
+      ? "1 serving"
+      : `${entry.servingsConsumed.toLocaleString()} servings`;
+  const kcal = entryNutrientValue(entry, "CALORIES");
+  const time = new Date(entry.loggedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const headlineParts = [servings];
+  if (kcal !== null) {
+    headlineParts.push(`${roundedKcal(kcal)} kcal`);
+  }
+  headlineParts.push(time);
+
+  const subParts: string[] = [];
+  const protein = entryNutrientValue(entry, "PROTEIN");
+  const carbs = entryNutrientValue(entry, "TOTAL_CARBS");
+  const fat = entryNutrientValue(entry, "TOTAL_FAT");
+  if (protein !== null) subParts.push(`${formatGrams(protein)}g protein`);
+  if (carbs !== null) subParts.push(`${formatGrams(carbs)}g carbs`);
+  if (fat !== null) subParts.push(`${formatGrams(fat)}g fat`);
+  if (entry.brand && !entry.itemName.toLowerCase().includes(entry.brand.toLowerCase())) {
+    subParts.push(entry.brand);
+  }
+  if (entry.typicalServingSize) {
+    subParts.push(
+      entry.servingsConsumed === 1 ? entry.typicalServingSize : `${entry.typicalServingSize} each`,
+    );
+  }
+
+  return {
+    headline: headlineParts.join(" · "),
+    subline: subParts.length > 0 ? subParts.join(" · ") : null,
+  };
+}
+
 /** What the Pin logged on a day, from the same food log its food experience reads. */
 export function LoggedMeals({ date }: { date: Date }) {
   const { data, isLoading, isError, refetch } = useQuery({
@@ -177,19 +227,18 @@ export function LoggedMeals({ date }: { date: Date }) {
           <span className={settings.muted}>{data.note ? "Nothing else logged." : "Nothing logged."}</span>
         </div>
       ) : (
-        data.entries.map((entry, index) => (
-          <div className={settings.infoRowRoot} key={`${entry.loggedAt}-${index}`}>
-            <span className={settings.titleInfo}>{entry.itemName}</span>
-            <div className={settings.descWrapper}>
-              <span className={settings.description}>
-                {entry.servingsConsumed === 1
-                  ? "1 serving"
-                  : `${entry.servingsConsumed.toLocaleString()} servings`}{" "}
-                · {new Date(entry.loggedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-              </span>
+        data.entries.map((entry, index) => {
+          const { headline, subline } = formatEntryDetails(entry);
+          return (
+            <div className={settings.infoRowRoot} key={`${entry.loggedAt}-${index}`}>
+              <span className={settings.titleInfo}>{entry.itemName}</span>
+              <div className={settings.descWrapper}>
+                <span className={settings.description}>{headline}</span>
+                {subline ? <span className={settings.muted}>{subline}</span> : null}
+              </div>
             </div>
-          </div>
-        ))
+          );
+        })
       )}
     </>
   );

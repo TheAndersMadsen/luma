@@ -304,13 +304,16 @@ async fn legacy_understand_falls_back_to_cosmos_food_tools_when_pin_manage_nutri
         hop2_turns.iter().any(|turn| matches!(
             turn.content.as_ref(),
             Some(pb::synapse_chat_turn::Content::Observation(o))
-                if o.action_name == "log_food" && o.observation.to_ascii_lowercase().contains("apple")
+                if o.action_name == "log_food"
+                    && o.observation.to_ascii_lowercase().contains("apple")
+                    && o.observation.to_ascii_lowercase().contains("kcal")
+                    && o.observation.to_ascii_lowercase().contains("protein")
         )),
-        "log_food observation must confirm apple was recorded"
+        "log_food observation must confirm apple was recorded with real calories and macros"
     );
 
     // Real humane.center REST parity: /capture/food-log and /account-service/food-intake
-    // both read the exact entry written by log_food.
+    // both read the exact entry written by log_food, including real USDA calories & macros.
     let capture_app = crate::capture_api::router(api_state(store.clone()));
     let (status, alice_body) = send(
         &capture_app,
@@ -323,8 +326,29 @@ async fn legacy_understand_falls_back_to_cosmos_food_tools_when_pin_manage_nutri
     assert_eq!(status, StatusCode::OK);
     let alice_entries = alice_body.as_array().expect("food-log JSON array");
     assert_eq!(alice_entries.len(), 1);
-    assert_eq!(alice_entries[0]["itemName"], "apple");
+    assert!(
+        alice_entries[0]["itemName"]
+            .as_str()
+            .is_some_and(|name| name.to_ascii_lowercase().contains("apple")),
+        "expected apple itemName, got {}",
+        alice_entries[0]["itemName"]
+    );
     assert_eq!(alice_entries[0]["servingsConsumed"], 2.0);
+    let logged_nutrients = alice_entries[0]["nutritionInfo"]
+        .as_array()
+        .expect("nutritionInfo array");
+    assert!(
+        logged_nutrients
+            .iter()
+            .any(|n| n["nutrientType"] == "CALORIES" && n["value"].as_f64().unwrap_or(0.0) > 50.0),
+        "logged apple must carry real calories: {logged_nutrients:?}"
+    );
+    assert!(
+        logged_nutrients.iter().any(
+            |n| n["nutrientType"] == "TOTAL_CARBS" && n["value"].as_f64().unwrap_or(0.0) > 10.0
+        ),
+        "logged apple must carry real carbs: {logged_nutrients:?}"
+    );
 
     let (status, bob_body) = send(
         &capture_app,
@@ -349,6 +373,39 @@ async fn legacy_understand_falls_back_to_cosmos_food_tools_when_pin_manage_nutri
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(intake["logged"], 1);
+    let intake_nutrients = intake["nutrients"]
+        .as_array()
+        .expect("intake nutrients array");
+    let find_intake = |kind: &str| intake_nutrients.iter().find(|n| n["type"] == kind);
+    let kcal = find_intake("CALORIES").expect("CALORIES total present");
+    assert!(
+        kcal["consumed"].as_f64().unwrap_or(0.0) >= 150.0,
+        "2 apples must total ~190 kcal: {kcal}"
+    );
+    assert_eq!(kcal["unreported"], 0, "logged apple has calories reported");
+    // Even without daily goals set, Health must receive core macros + recorded nutrients!
+    assert!(
+        find_intake("PROTEIN").is_some(),
+        "PROTEIN macro always surfaced"
+    );
+    assert!(
+        find_intake("TOTAL_CARBS")
+            .and_then(|n| n["consumed"].as_f64())
+            .unwrap_or(0.0)
+            >= 40.0,
+        "TOTAL_CARBS macro surfaced with 2 apples' carbs"
+    );
+    assert!(
+        find_intake("TOTAL_FAT").is_some(),
+        "TOTAL_FAT macro always surfaced"
+    );
+    assert!(
+        find_intake("DIETARY_FIBER")
+            .and_then(|n| n["consumed"].as_f64())
+            .unwrap_or(0.0)
+            >= 5.0,
+        "recorded DIETARY_FIBER surfaced without requiring a goal"
+    );
 
     // Follow-up read through food_log for alice sees her logged apples.
     let read_alice = pb::SynapseUnderstandingRequest {
@@ -533,7 +590,22 @@ async fn bidi_falls_back_to_cosmos_food_tools_when_pin_manage_nutrition_is_disab
     assert_eq!(status, StatusCode::OK);
     let entries = body.as_array().expect("food-log JSON array");
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0]["itemName"], "banana");
+    assert!(
+        entries[0]["itemName"]
+            .as_str()
+            .is_some_and(|name| name.to_ascii_lowercase().contains("banana")),
+        "expected banana itemName, got {}",
+        entries[0]["itemName"]
+    );
+    assert!(
+        entries[0]["nutritionInfo"]
+            .as_array()
+            .is_some_and(|list| list
+                .iter()
+                .any(|n| n["nutrientType"] == "CALORIES"
+                    && n["value"].as_f64().unwrap_or(0.0) > 80.0)),
+        "logged banana must include real USDA calories"
+    );
 }
 
 #[tokio::test]
@@ -637,5 +709,11 @@ async fn center_chat_uses_cosmos_food_tools_directly_and_locked_pin_withholds_th
     assert_eq!(status, StatusCode::OK);
     let entries = body.as_array().expect("food-log JSON array");
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0]["itemName"], "oatmeal");
+    assert!(
+        entries[0]["itemName"]
+            .as_str()
+            .is_some_and(|name| name.to_ascii_lowercase().contains("oatmeal")),
+        "expected oatmeal itemName, got {}",
+        entries[0]["itemName"]
+    );
 }

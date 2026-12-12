@@ -126,9 +126,17 @@ please inform the user that it will be coming soon"*), both assistant
 transports detect that disabled sentinel, retire `ManageNutrition` for the rest
 of the turn, and complete the request directly in Cosmos with `log_food`,
 `food_log`, and `food_lookup`. Center chat uses those Cosmos tools directly.
-Every server-logged entry is stored in the same Cosmos food-log store that
-`CaptureService.GetFoodLogSummary`, **Health**, and **Settings → Food &
-nutrition** read, and locked Pins withhold `log_food` and `food_log` to match
+
+Nutrition facts are resolved from verified sources — never invented by the
+model: everyday whole foods use an embedded USDA FoodData Central SR Legacy /
+Foundation reference table with household serving sizes, other unbranded or
+prepared dishes fall back to USDA FoodData Central `Survey (FNDDS)` (using
+`COSMOS_USDA_FDC_API_KEY` or the public `DEMO_KEY`), and barcodes or branded
+products query Open Food Facts first. Every server-logged entry is stored in
+the same Cosmos food-log store that `CaptureService.GetFoodLogSummary`,
+**Health** (showing calories, macronutrients, recorded micronutrients, and
+per-item totals even before daily goals are configured), and **Settings → Food
+& nutrition** read. Locked Pins withhold `log_food` and `food_log` to match
 stock `FoodAgentAction(enabledInKeyguard = false)`.
 
 ## OS3

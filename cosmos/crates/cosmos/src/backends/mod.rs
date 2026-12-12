@@ -51,6 +51,7 @@
 
 pub mod azure_speech;
 pub mod food;
+pub mod food_usda;
 pub mod muse;
 pub mod music;
 pub mod music_discovery;

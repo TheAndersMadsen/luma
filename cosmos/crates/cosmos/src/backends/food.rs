@@ -132,9 +132,65 @@ pub struct FoodLookup {
     pub nutrition: Vec<food::NutritionInfo>,
 }
 
-/// Look up the best-matching food by name and return its nutrition.
+/// Look up the best-matching food by name or barcode and return its nutrition.
+///
+/// Barcodes go directly to Open Food Facts. Clean generic whole-food queries
+/// resolve from USDA FoodData Central SR Legacy / Foundation first (avoiding
+/// packaged-snack mismatches on Open Food Facts), while branded or packaged
+/// products query Open Food Facts with USDA FNDDS fallback.
 pub async fn lookup(query: &str) -> Result<FoodLookup, BackendError> {
-    lookup_from_endpoints(query, SEARCH_ENDPOINT, PRODUCT_ENDPOINT).await
+    let trimmed = query.trim();
+    if valid_product_code(trimmed) {
+        return lookup_from_endpoints(trimmed, SEARCH_ENDPOINT, PRODUCT_ENDPOINT).await;
+    }
+    let terms = food_search_terms(trimmed);
+    if !terms.is_empty()
+        && let Some(whole) = super::food_usda::lookup_whole_food(&terms.join(" "))
+    {
+        return Ok(whole);
+    }
+    match lookup_from_endpoints(trimmed, SEARCH_ENDPOINT, PRODUCT_ENDPOINT).await {
+        Ok(found) if !found.nutrition.is_empty() => Ok(found),
+        other => match super::food_usda::lookup_fndds(trimmed).await {
+            Ok(usda) => Ok(usda),
+            Err(_) => other,
+        },
+    }
+}
+
+/// Look up nutrition for a logged food item, routing generic whole foods and
+/// prepared dishes through USDA FoodData Central and packaged/barcoded foods
+/// through Open Food Facts.
+pub async fn lookup_for_log(query: &str, is_branded: bool) -> Result<FoodLookup, BackendError> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Err(BackendError::NoResult);
+    }
+    if valid_product_code(trimmed) {
+        return lookup_from_endpoints(trimmed, SEARCH_ENDPOINT, PRODUCT_ENDPOINT).await;
+    }
+    if is_branded {
+        if let Ok(found) = lookup_from_endpoints(trimmed, SEARCH_ENDPOINT, PRODUCT_ENDPOINT).await
+            && !found.nutrition.is_empty()
+        {
+            return Ok(found);
+        }
+        if let Some(whole) = super::food_usda::lookup_whole_food(trimmed) {
+            return Ok(whole);
+        }
+        return super::food_usda::lookup_fndds(trimmed).await;
+    }
+    if let Some(whole) = super::food_usda::lookup_whole_food(trimmed) {
+        return Ok(whole);
+    }
+    if let Ok(usda) = super::food_usda::lookup_fndds(trimmed).await {
+        return Ok(usda);
+    }
+    match lookup_from_endpoints(trimmed, SEARCH_ENDPOINT, PRODUCT_ENDPOINT).await {
+        Ok(found) if !found.nutrition.is_empty() => Ok(found),
+        Err(err) => Err(err),
+        Ok(_) => Err(BackendError::NoResult),
+    }
 }
 
 /// Verify an Open Food Facts account without exposing credentials in a URL.

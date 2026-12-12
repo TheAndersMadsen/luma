@@ -1,8 +1,12 @@
 # Connect Open Food Facts
 
-Open Food Facts supplies Luma’s packaged-food and nutrition data. The important
-part is simple: **food lookups and the Pin’s food log do not require an Open
-Food Facts account**. Luma reads the public API with no key.
+Open Food Facts supplies Luma’s packaged-food and barcode nutrition data, paired
+with USDA FoodData Central (an embedded SR Legacy / Foundation table for
+everyday whole foods plus a live `Survey (FNDDS)` fallback using
+`COSMOS_USDA_FDC_API_KEY` or the public `DEMO_KEY`) for unbranded and prepared
+foods. The important part is simple: **food lookups and the Pin’s food log do
+not require an Open Food Facts account**. Luma reads the public APIs with no
+key.
 
 An account is optional. In the current implementation, saving a username and
 password only lets Center verify that sign-in. Luma has no provider-write path
@@ -17,7 +21,9 @@ See its [official API introduction and authentication rules](https://openfoodfac
 
 Without any account:
 
-- nutrition lookup for a packaged food or drink by name or barcode;
+- nutrition lookup for whole foods and prepared dishes via USDA FoodData
+  Central, and for packaged foods or drinks by name or barcode via Open Food
+  Facts;
 - product name, brand, serving size, ingredients, and available nutrient data;
 - the stock text-based food-identification path; and
 - food logging and totals stored privately on your Luma server.
@@ -25,8 +31,8 @@ Without any account:
 What it does not enable:
 
 - identifying food from a photo without a separate vision backend;
-- guaranteed matches for restaurant meals, recipes, generic foods, or products
-  missing from the community database;
+- guaranteed matches for every restaurant meal, custom recipe, or product
+  missing from the public databases;
 - allergy-safety guarantees; or
 - contribution to Open Food Facts from Luma today, even with an account saved.
 
