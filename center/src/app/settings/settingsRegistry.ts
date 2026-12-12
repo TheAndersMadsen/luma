@@ -119,10 +119,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         title: "Food & nutrition",
         label: "Food & nutrition",
         href: "/settings/food",
-        description: "Daily goals, allergies, and today’s totals.",
+        description: "Daily goals and allergies. Today’s totals are on your Health page.",
         scope: "cloud",
         testid: "menu-food-link",
-        keywords: ["goals", "totals", "diet", "allergies", "nutrition", "calories", "restrictions"],
+        keywords: ["goals", "totals", "diet", "allergies", "nutrition", "calories", "restrictions", "health"],
       },
       {
         title: "Name & profile",

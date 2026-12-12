@@ -1,12 +1,12 @@
 "use client";
 
+import Link from "next/link";
+import { FOOD_INTAKE_KEY } from "@/components/NutritionToday";
 import { SessionReconnect } from "@/components/SessionReconnect";
 import { SectionSkeleton } from "@/components/States";
 import { StatusMessage } from "@/components/Status";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import type {
-  FoodIntake,
-  FoodLogEntry,
   FoodPreferences,
   FoodRestriction,
   NutrientGoal,
@@ -21,10 +21,8 @@ import {
   SEVERITIES,
   UNITS,
   describeGoal,
-  describeIntake,
   goalDraft,
   goalsFromDrafts,
-  intakeNote,
   nutrientLabel,
   type GoalDraft,
 } from "./nutrients";
@@ -37,37 +35,12 @@ interface FoodPreferencesResponse {
   reauthenticate?: true;
 }
 
-interface FoodIntakeResponse {
-  intake: FoodIntake | null;
-  state: DataState;
-  reauthenticate?: true;
-}
-
 const QUERY_KEY = ["food-preferences"];
-/** Today's totals carry the goals' bounds, so a goals save refreshes them too. */
-const INTAKE_KEY = ["food-intake-today"];
-
-/**
- * The wearer's today: local midnight to the next, bounds inclusive. Only the
- * browser knows it. The day runs to its end rather than to "now", because a
- * meal carries the Pin's clock: one a minute ahead of this browser's must still
- * count today.
- */
-function today(): URLSearchParams {
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  const next = new Date(midnight);
-  next.setDate(next.getDate() + 1);
-  return new URLSearchParams({
-    startTime: midnight.toISOString(),
-    endTime: new Date(next.getTime() - 1).toISOString(),
-  });
-}
 
 /**
  * Food & nutrition: the daily intake goals and food restrictions the Pin's food
- * experience sends the wearer to .center for, today's totals against the goals,
- * and what they logged today.
+ * experience sends the wearer to .center for. Today's running totals and the log
+ * read-out live on the Health page ([`TodayTotals`], [`LoggedToday`]).
  */
 export function FoodView() {
   const { data, isLoading, isError, refetch } = useQuery({
@@ -119,8 +92,14 @@ export function FoodView() {
         restrictions={data.preferences.restrictions}
         sealed={data.preferences.sealedRestrictions}
       />
-      <TodayTotals />
-      <LoggedToday />
+      <section className={settings.section}>
+        <div className={settings.stateRow}>
+          <span className={settings.muted}>
+            Today&rsquo;s totals and what you logged are on your{" "}
+            <Link href="/health" className={styles.inlineLink}>Health page</Link>.
+          </span>
+        </div>
+      </section>
     </>
   );
 }
@@ -146,7 +125,7 @@ function useSave() {
       if (response.ok) {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
-          queryClient.invalidateQueries({ queryKey: INTAKE_KEY }),
+          queryClient.invalidateQueries({ queryKey: FOOD_INTAKE_KEY }),
         ]);
         return true;
       }
@@ -514,139 +493,5 @@ function RestrictionsEditor({
         </div>
       </fieldset>
     </form>
-  );
-}
-
-/**
- * Today's totals against the daily goals, as Cosmos adds them up from the food
- * log. INFERRED: stock shows no totals anywhere, so this is Luma's reading of
- * the same log and goals the Pin uses.
- */
-function TodayTotals() {
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: INTAKE_KEY,
-    queryFn: async () => {
-      const response = await fetch(`/api/account/food-intake?${today()}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`food intake returned ${response.status}`);
-      return (await response.json()) as FoodIntakeResponse;
-    },
-    staleTime: 30_000,
-  });
-
-  return (
-    <section className={settings.section} data-testid="foodIntakeToday">
-      <div className={settings.sectionHeader}>
-        <span className={settings.sectionTitle}>Today&rsquo;s totals</span>
-      </div>
-      {isLoading ? (
-        <div className={settings.stateRow}>
-          <span className={settings.muted}>Adding up today&rsquo;s food log…</span>
-        </div>
-      ) : data?.reauthenticate ? (
-        <div className={settings.stateRow}>
-          <StatusMessage tone="warning">
-            Your session expired, so today&rsquo;s totals couldn&rsquo;t be read.{" "}
-            <SessionReconnect /> to see them.
-          </StatusMessage>
-        </div>
-      ) : isError || !data?.intake || data.state !== "live" ? (
-        <div className={settings.stateRow}>
-          <StatusMessage tone="warning" onRetry={() => void refetch()}>
-            Today&rsquo;s totals couldn&rsquo;t be worked out just now.
-          </StatusMessage>
-        </div>
-      ) : (
-        data.intake.nutrients.map((total) => {
-          const note = intakeNote(total);
-          return (
-            <div className={settings.infoRowRoot} key={total.type}>
-              <span className={settings.titleInfo}>{nutrientLabel(total.type)}</span>
-              <div className={settings.descWrapper}>
-                <span className={settings.description}>{describeIntake(total)}</span>
-                {note ? <span className={settings.muted}>{note}</span> : null}
-              </div>
-            </div>
-          );
-        })
-      )}
-    </section>
-  );
-}
-
-/** What the Pin logged today, from the same food log its food experience reads. */
-function LoggedToday() {
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["food-log-today"],
-    queryFn: async () => {
-      const response = await fetch(`/api/capture/food-log?${today()}`, { cache: "no-store" });
-      if (response.status === 401) {
-        return { entries: [] as FoodLogEntry[], state: "degraded", reauthenticate: true, note: null };
-      }
-      if (!response.ok) throw new Error(`food log returned ${response.status}`);
-      const state = response.headers.get("x-data-state");
-      return {
-        entries: (await response.json()) as FoodLogEntry[],
-        state,
-        reauthenticate: false,
-        // On a live read this is how many entries Cosmos keeps sealed.
-        note: state === "live" ? response.headers.get("x-data-degraded") : null,
-      };
-    },
-    staleTime: 30_000,
-  });
-
-  return (
-    <section className={settings.section} data-testid="foodLogToday">
-      <div className={settings.sectionHeader}>
-        <span className={settings.sectionTitle}>Logged today</span>
-      </div>
-      {isLoading ? (
-        <div className={settings.stateRow}>
-          <span className={settings.muted}>Checking today&rsquo;s food log…</span>
-        </div>
-      ) : data?.reauthenticate ? (
-        <div className={settings.stateRow}>
-          <StatusMessage tone="warning">
-            Your session expired, so today&rsquo;s food log couldn&rsquo;t be read.{" "}
-            <SessionReconnect /> to see it.
-          </StatusMessage>
-        </div>
-      ) : isError || !data || data.state === "degraded" ? (
-        <div className={settings.stateRow}>
-          <StatusMessage tone="warning" onRetry={() => void refetch()}>
-            Today&rsquo;s food log couldn&rsquo;t be read just now.
-          </StatusMessage>
-        </div>
-      ) : (
-        <>
-          {data.note ? (
-            <div className={settings.stateRow} data-testid="foodLogSealed">
-              <StatusMessage tone="info" inline>{data.note}</StatusMessage>
-            </div>
-          ) : null}
-          {data.entries.length === 0 ? (
-            <div className={settings.stateRow}>
-              <span className={settings.muted}>
-                {data.note ? "Nothing else logged today." : "Nothing logged today."}
-              </span>
-            </div>
-          ) : (
-            data.entries.map((entry, index) => (
-              <div className={settings.infoRowRoot} key={`${entry.loggedAt}-${index}`}>
-                <span className={settings.titleInfo}>{entry.itemName}</span>
-                <div className={settings.descWrapper}>
-                  <span className={settings.description}>
-                    {entry.servingsConsumed === 1
-                      ? "1 serving"
-                      : `${entry.servingsConsumed.toLocaleString()} servings`}{" "}
-                    · {new Date(entry.loggedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-                  </span>
-                </div>
-              </div>
-            ))
-          )}
-        </>
-      )}
-    </section>
   );
 }

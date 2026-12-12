@@ -1,0 +1,231 @@
+/*
+ * The wellness grid, ported from the recovered humane.center Wellness page
+ * (`common_container`/`--wellness-grid-*` in the bundle): one column on a phone,
+ * two from a wide viewport, cards sized by their own content.
+ */
+.grid {
+  --wellness-column-width: 480px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+@media (min-width: 1000px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(300px, var(--wellness-column-width)));
+    align-items: start;
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: var(--luma-radius-surface);
+  background: var(--luma-colors-penumbra-base);
+  box-shadow: var(--outline-shadow);
+}
+
+.cardHead {
+  color: var(--luma-colors-crater-base);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cardNote {
+  font-size: 13px;
+  color: var(--luma-text-muted);
+}
+
+/* Calories — a ring, like the recovered card that spanned the tallest cell. */
+.ringWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0 4px;
+}
+.ring {
+  display: block;
+}
+.ringTrack {
+  fill: none;
+  stroke: var(--luma-colors-button-background-dark-secondary-base);
+  stroke-width: 10;
+}
+.ringFill {
+  fill: none;
+  stroke: var(--luma-colors-beam-base);
+  stroke-width: 10;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.4s ease;
+}
+.ringCenter {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.ringValue {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--luma-colors-solar-base);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.ringUnit {
+  font-size: 12px;
+  color: var(--luma-colors-crater-base);
+}
+
+/* Macronutrients — a bar per macro against its goal. */
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.barTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.barLabel {
+  color: var(--luma-colors-crater-base);
+}
+.barValue {
+  color: var(--luma-colors-solar-base);
+  font-variant-numeric: tabular-nums;
+}
+.barTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--luma-colors-button-background-dark-secondary-base);
+  overflow: hidden;
+}
+.barFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--luma-colors-beam-base);
+  transition: width 0.4s ease;
+}
+
+/* Nutrients — the rest of the tracked totals, one per row. */
+.nutrientRows {
+  display: flex;
+  flex-direction: column;
+}
+.nutrientRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--luma-divider);
+  font-size: 14px;
+}
+.nutrientRow:last-child {
+  border-bottom: none;
+}
+.nutrientLabel {
+  color: var(--luma-colors-crater-base);
+}
+.nutrientValue {
+  color: var(--luma-colors-solar-base);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Day navigation — the recovered page browsed by date with a calendar; this is
+   its reduced form, a prev / day / next stepper that cannot run past today. */
+.dayNav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.dayArrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--luma-colors-iron-base);
+  background: transparent;
+  color: var(--luma-colors-crater-base);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--transition-duration) ease-out;
+}
+.dayArrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.dayArrow:not(:disabled):hover {
+  color: var(--luma-colors-white);
+}
+.dayLabel {
+  min-width: 128px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--luma-colors-solar-base);
+}
+.dayToday {
+  margin-left: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--luma-colors-iron-base);
+  background: transparent;
+  color: var(--luma-colors-crater-base);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--transition-duration) ease-out;
+}
+.dayToday:hover {
+  color: var(--luma-colors-white);
+}
+
+/* Section groups below the grid (Logged, Fitness). */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 16px;
+}
+.groupHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0 2px;
+}
+.groupTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--luma-colors-solar-base);
+}
+.groupLink {
+  flex: none;
+  font-size: 13px;
+  color: var(--luma-colors-crater-base);
+  text-decoration: none;
+  transition: color var(--transition-duration) ease-out;
+}
+.groupLink:hover {
+  color: var(--luma-colors-white);
+}
