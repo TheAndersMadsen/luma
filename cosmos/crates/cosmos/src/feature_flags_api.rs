@@ -202,6 +202,12 @@ fn needs_met(overrides: &Overrides) -> Result<(), &'static str> {
     if on("fitness_tracker_extra_data_enabled") && !on("fitness_tracker_enabled") {
         return Err("Fitness extra sensor data needs Fitness tracker on.");
     }
+    if on("luma_palm_volume_dial_enabled") && !on("luma_palm_gestures_enabled") {
+        return Err("Palm depth volume dial needs Palm finger shortcuts on.");
+    }
+    if on("luma_palm_two_hand_enabled") && !on("luma_palm_gestures_enabled") {
+        return Err("Two-hand quick pinch needs Palm finger shortcuts on.");
+    }
     Ok(())
 }
 
@@ -503,6 +509,10 @@ mod tests {
             let (value, expected) = match default {
                 Val::ValBool(value) => (json!(!value), Val::ValBool(!value)),
                 Val::ValInt(_) => (json!(12_345), Val::ValInt(12_345)),
+                Val::ValStr(_) => (
+                    json!("What am I looking at?"),
+                    Val::ValStr("What am I looking at?".to_owned()),
+                ),
                 _ => panic!("unexpected wearer setting type"),
             };
             let (status, _) = send(
@@ -603,5 +613,89 @@ mod tests {
         let (_, page) = send(&web, Method::GET, FEATURES, &[bearer_header("alice")], None).await;
         assert_eq!(row(&page, "touchcode_enabled")["overridden"], json!(false));
         assert_eq!(row(&page, "touchcode_enabled")["effective"], json!(true));
+    }
+
+    #[tokio::test]
+    async fn palm_gesture_flags_default_off_and_enforce_master_dependency() {
+        let store = fresh();
+        let web = app_with(store.clone());
+
+        let (status, page) =
+            send(&web, Method::GET, FEATURES, &[bearer_header("alice")], None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            row(&page, "luma_palm_gestures_enabled")["effective"],
+            json!(false)
+        );
+        assert_eq!(
+            row(&page, "luma_palm_volume_dial_enabled")["effective"],
+            json!(false)
+        );
+        assert_eq!(
+            row(&page, "luma_palm_two_hand_enabled")["effective"],
+            json!(false)
+        );
+        assert_eq!(
+            row(&page, "luma_palm_custom_prompt")["effective"],
+            json!("")
+        );
+
+        // Dependent gestures refuse until the master Palm finger shortcuts flag is on.
+        let (status, _) = send(
+            &web,
+            Method::PUT,
+            &feature_uri("luma_palm_volume_dial_enabled"),
+            &[bearer_header("alice")],
+            Some(json!({"value": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, _) = send(
+            &web,
+            Method::PUT,
+            &feature_uri("luma_palm_two_hand_enabled"),
+            &[bearer_header("alice")],
+            Some(json!({"value": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Enabling master allows both dependents + custom prompt.
+        let (status, _) = send(
+            &web,
+            Method::PUT,
+            &feature_uri("luma_palm_gestures_enabled"),
+            &[bearer_header("alice")],
+            Some(json!({"value": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        for dependent in [
+            "luma_palm_volume_dial_enabled",
+            "luma_palm_two_hand_enabled",
+        ] {
+            let (status, _) = send(
+                &web,
+                Method::PUT,
+                &feature_uri(dependent),
+                &[bearer_header("alice")],
+                Some(json!({"value": true})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{dependent}");
+        }
+
+        let (status, updated) = send(
+            &web,
+            Method::PUT,
+            &feature_uri("luma_palm_custom_prompt"),
+            &[bearer_header("alice")],
+            Some(json!({"value": "Ask OS3 to pause my Mac"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["effective"], json!("Ask OS3 to pause my Mac"));
     }
 }

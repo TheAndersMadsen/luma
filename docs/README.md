@@ -23,6 +23,7 @@ how-to guides walk through one task.
 - [What your Center does](center.md)
 - [Architecture](architecture.md)
 - [The assistant runtime](assistant.md)
+- [Luma Palm Gestures](palm-gestures.md)
 - [App privacy](privacy.md)
 
 ## How-to guides (in `guides/`)

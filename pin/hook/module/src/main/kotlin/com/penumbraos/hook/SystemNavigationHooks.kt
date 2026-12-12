@@ -51,6 +51,8 @@ object SystemNavigationHooks {
 
         installWeatherTemperatureUnit(cl)
 
+        PalmGestureHooks.install(cl)
+
         Log.w(TAG, "System navigation hooks installed")
     }
 

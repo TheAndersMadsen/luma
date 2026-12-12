@@ -157,4 +157,28 @@ describe("Pin feature warnings and saved choices", () => {
     expect(await screen.findByRole("textbox", { name: "Touchcode timeout in seconds" })).toHaveValue("4");
   });
 
+  it("renders optional Luma Palm Gesture switches and custom prompt editor cleanly", async () => {
+    const user = userEvent.setup();
+    const f = fixture([
+      feature("luma_palm_gestures_enabled", { category: "Experiments" }),
+      feature("luma_palm_volume_dial_enabled", { category: "Experiments", warning: "Requires Palm finger shortcuts." }),
+      feature("luma_palm_two_hand_enabled", { category: "Experiments", warning: "Requires Palm finger shortcuts." }),
+      feature("luma_palm_custom_prompt", { category: "Experiments", type: "text", default: "", effective: "" }),
+    ]);
+    render(<FeaturesPage />);
+
+    expect(await screen.findByText("Palm finger shortcuts")).toBeVisible();
+    expect(screen.getByText("Palm depth volume dial")).toBeVisible();
+    expect(screen.getByText("Two-hand quick pinch")).toBeVisible();
+    expect(screen.getByText("Custom finger shortcut prompt")).toBeVisible();
+
+    const promptInput = screen.getByRole("textbox", { name: "Custom finger shortcut prompt value" });
+    await user.type(promptInput, "Ask OS3 to pause my Mac");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(f.writes[0]).toEqual({
+      method: "PUT",
+      body: { name: "luma_palm_custom_prompt", value: "Ask OS3 to pause my Mac" },
+    });
+  });
+
 });
