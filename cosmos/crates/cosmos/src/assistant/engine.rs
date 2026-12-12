@@ -59,7 +59,8 @@ use super::toolsets;
 use super::turn::context::{MEMORY_CONTEXT_POLICY, situation_line, wearer_memory};
 use super::turn::frames::{action_turn, now_ts, observation_turn};
 use super::turn::text::{
-    model_facing_observation, model_facing_tool_observation, recorded_observation, spoken_text,
+    is_stock_food_disabled_observation, model_facing_device_observation, model_facing_observation,
+    model_facing_tool_observation, recorded_observation, spoken_text,
 };
 use crate::services::gates::{self, BlockingObservation, Entitlement};
 
@@ -1673,6 +1674,7 @@ fn resolve_catalog(req: &pb::SynapseUnderstandingRequest, subscribed: bool) -> V
         tools.retain(|tool| tool.name != "music_discover");
     }
     withhold_vision_unless_offered(&mut tools, req);
+    scope_food_tools(&mut tools, req);
     // Content-free: which gates applied and how many tools survived them, so
     // "the Pin was not offered that tool" can be answered from the log.
     tracing::info!(
@@ -1949,7 +1951,7 @@ fn build_history(
                         messages.push(ChatMessage::tool_result(
                             &o.action_name,
                             "{}",
-                            &model_facing_observation(&o.observation),
+                            &model_facing_device_observation(&o.action_name, &o.observation),
                         ));
                     }
                 }
@@ -2221,6 +2223,48 @@ pub(crate) fn current_run_contains_action(
         cursor = by_id.get(turn.parent_identifier.as_str()).copied();
     }
     false
+}
+
+/// Whether the newest run's parent chain already carries stock `humane_food`'s
+/// disabled-gate observation for `ManageNutrition` (`FoodAgent.java:31-34`).
+fn current_run_has_disabled_manage_nutrition(turns: &[pb::SynapseChatTurn]) -> bool {
+    use std::collections::HashMap;
+
+    let by_id: HashMap<&str, &pb::SynapseChatTurn> = turns
+        .iter()
+        .map(|turn| (turn.identifier.as_str(), turn))
+        .collect();
+    let mut cursor = turns.last();
+    for _ in 0..turns.len() {
+        let Some(turn) = cursor else { break };
+        if matches!(
+            turn.content.as_ref(),
+            Some(pb::synapse_chat_turn::Content::Observation(obs))
+                if is_stock_food_disabled_observation(&obs.action_name, &obs.observation)
+        ) {
+            return true;
+        }
+        if turn.parent_identifier.is_empty() {
+            break;
+        }
+        cursor = by_id.get(turn.parent_identifier.as_str()).copied();
+    }
+    false
+}
+
+/// INFERRED: `ManageNutrition` runs only on an unlocked Pin with stock
+/// `humane_food_enabled=true`. Without a Pin (`device_context: None`, such as
+/// Center chat) or once the Pin already reported `humane_food_enabled=false` in
+/// this run, retire `ManageNutrition` so the model uses Cosmos's `log_food`,
+/// `food_log`, and `food_lookup` tools directly. Shared across both transports.
+pub(super) fn scope_food_tools(tools: &mut Vec<ToolDef>, req: &pb::SynapseUnderstandingRequest) {
+    let retire_manage_nutrition = match req.device_context.as_ref() {
+        None => true,
+        Some(dc) => current_run_has_disabled_manage_nutrition(&dc.turns),
+    };
+    if retire_manage_nutrition {
+        tools.retain(|tool| tool.name != "ManageNutrition");
+    }
 }
 
 pub(super) struct DeterministicDeviceAction {

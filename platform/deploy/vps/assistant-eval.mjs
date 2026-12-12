@@ -451,6 +451,15 @@ export const ASSISTANT_CASES = Object.freeze([
     answerPattern: /\b(?:calories|kcal|protein|fiber|fibre|carbohydrate|fat)\b/iu,
   }),
   Object.freeze({
+    id: "center-food-log-today",
+    prompt: "What have I eaten today?",
+    requiredActions: ["food_log", "Respond"],
+    forbiddenActions: ["ManageNutrition"],
+    exactActionCounts: { food_log: 1 },
+    route: "a1",
+    terminal: "answered",
+  }),
+  Object.freeze({
     id: "show-my-notes",
     prompt: "Show my notes.",
     requiredActions: ["recall_memory", "Respond"],

@@ -1428,6 +1428,7 @@ test("the production matrix covers reasoning, retrieval, ambiguity, compound wor
     "explicit-lookup",
     "current-product-price",
     "nutrition-oatmeal",
+    "center-food-log-today",
     "show-my-notes",
     "weather-tomorrow-local",
     "show-timers",

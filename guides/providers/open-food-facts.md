@@ -190,12 +190,16 @@ contribute the missing label data there if appropriate.
 </details>
 
 <details>
-<summary><strong>Lookup works, but the stock food experience is hidden</strong></summary>
+<summary><strong>Lookup works, but the stock on-device food app is off</strong></summary>
 
-The public lookup backend and the Pin’s device-local food-experience switch are
-separate. In Center, open **Settings → Experimental features** for that Pin and
-check **Food logging**. Read and accept the data acknowledgement before turning
-it on. This switch does not make an Open Food Facts account mandatory.
+Voice food logging and food-log queries work automatically through Cosmos even
+when the stock Pin gate (`humane_food_enabled`) is still at its default `false`
+— Cosmos detects the Pin’s disabled response and records or reads your food log
+directly so it appears on your **Health** page and **Settings → Food &
+nutrition**. If you also want the stock on-device food app and its `"what is
+this"` food camera shortcut, connect your Pin over USB, open **Settings →
+Experimental features**, and turn on **On-device food experience**. This switch
+does not make an Open Food Facts account mandatory.
 
 </details>
 

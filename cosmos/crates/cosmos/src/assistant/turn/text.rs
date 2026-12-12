@@ -25,6 +25,34 @@ pub(crate) fn spoken_text(input: &str) -> Option<String> {
 /// in the latency of processing them.
 pub(crate) const MAX_MODEL_FACING_OBSERVATION: usize = 1_200;
 
+/// Stock `humane_food` (`humane.experience.food.FoodAgent.understandAsync`,
+/// `FoodAgent.java:31-34`) returns this exact `SuccessObservation` whenever
+/// Android's `Settings.Global` `humane_food_enabled` gate is at its compiled-in
+/// default `false` (`ProtoSettings.java:176`).
+pub(crate) const STOCK_FOOD_DISABLED_OBSERVATION: &str = "Nutrition: This feature is not currently available, please inform the user that it will be coming soon";
+
+/// INFERRED: when the Pin's stock food experience is switched off, Cosmos's own
+/// food log and Open Food Facts tools still work. Replace stock's "coming soon"
+/// placeholder in the model-facing prompt (never mutating the recorded wire
+/// observation) so the model fulfills the request directly instead of repeating
+/// that food logging is unavailable.
+const STOCK_FOOD_DISABLED_MODEL_GUIDANCE: &str = "The on-device ManageNutrition experience is turned off on this Pin. Do not tell the wearer it is coming soon and do not call ManageNutrition again. Use log_food to log what they ate or drank, food_log to read their food log, or food_lookup for nutrition facts right now.";
+
+pub(crate) fn is_stock_food_disabled_observation(action_name: &str, observation: &str) -> bool {
+    action_name == "ManageNutrition" && observation.trim() == STOCK_FOOD_DISABLED_OBSERVATION
+}
+
+/// Model-facing form of a replayed or live device observation.
+pub(crate) fn model_facing_device_observation<'a>(
+    action_name: &str,
+    observation: &'a str,
+) -> std::borrow::Cow<'a, str> {
+    if is_stock_food_disabled_observation(action_name, observation) {
+        return std::borrow::Cow::Borrowed(STOCK_FOOD_DISABLED_MODEL_GUIDANCE);
+    }
+    model_facing_observation(observation)
+}
+
 /// What the model reads of the result of the tool it just called.
 ///
 /// INFERRED: an MCP tool's result is the owner's own data, a list or a
@@ -35,6 +63,9 @@ pub(crate) fn model_facing_tool_observation<'a>(
     tool: &str,
     observation: &'a str,
 ) -> std::borrow::Cow<'a, str> {
+    if is_stock_food_disabled_observation(tool, observation) {
+        return std::borrow::Cow::Borrowed(STOCK_FOOD_DISABLED_MODEL_GUIDANCE);
+    }
     if crate::mcp::is_tool_name(tool) {
         return std::borrow::Cow::Borrowed(observation);
     }

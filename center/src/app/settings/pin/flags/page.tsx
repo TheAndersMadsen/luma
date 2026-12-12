@@ -62,9 +62,9 @@ const GATE_COPY: Record<string, { label: string; description: string; warning?: 
     description: "Photos are saved as JPG so they can upload to Center.",
   },
   humane_food_enabled: {
-    label: "Food logging",
-    description: "Log food and nutrition from your Pin.",
-    warning: "Requires Open Food Facts and its data acknowledgement.",
+    label: "On-device food experience",
+    description:
+      "Enable the Pin’s built-in food app and “what is this” food camera shortcut. Voice food logging already works through Cosmos even when this is off.",
   },
   humane_health_tracker_enabled: {
     label: "Weather light sensor",
