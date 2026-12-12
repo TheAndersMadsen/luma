@@ -326,6 +326,18 @@ fn build_flags(remote_tts: bool, bidi: bool) -> Vec<FeatureFlagAssignment> {
         // recovery affordance that matters more on a re-pointed deployment than
         // it did on cosmos.
         boolean("network_reset_enabled", true),
+        // ------------------------------------------------------------------
+        // Luma-owned opt-in Pin extensions (INFERRED). Stock
+        // `FeatureFlagSyncWorker.convertFeatureFlagAssignment` accepts any
+        // non-empty `flag_name` string and persists it into
+        // `feature_flag_server.xml`, where `PalmGestureHooks` reads it live
+        // through `FeatureFlagManager.getFlagAssignment(key)`. All default OFF
+        // so stock behavior stays untouched unless the wearer opts in.
+        // ------------------------------------------------------------------
+        boolean("luma_palm_gestures_enabled", false),
+        boolean("luma_palm_volume_dial_enabled", false),
+        boolean("luma_palm_two_hand_enabled", false),
+        text("luma_palm_custom_prompt", ""),
     ]
 }
 
@@ -394,6 +406,16 @@ const FEATURE_KEYS: &[(&str, &str)] = &[
     ("tickle", "bool"),
     ("network_reset_enabled", "bool"),
     ("synapse_bidirectional_streaming", "bool"),
+];
+
+/// Luma-owned opt-in extension flags (INFERRED) served over stock `GetFlags`
+/// and read live by Luma's Compatibility Layer hooks.
+#[cfg(test)]
+const LUMA_FEATURE_KEYS: &[(&str, &str)] = &[
+    ("luma_palm_gestures_enabled", "bool"),
+    ("luma_palm_volume_dial_enabled", "bool"),
+    ("luma_palm_two_hand_enabled", "bool"),
+    ("luma_palm_custom_prompt", "str"),
 ];
 
 #[cfg(test)]
@@ -477,11 +499,12 @@ mod tests {
             "a duplicated flag_name would let one assignment shadow another"
         );
 
-        // The served set is exactly (device Feature keys) ∪ (keys cosmos was
-        // captured serving), minus the keys withheld on privacy grounds. Anything
-        // else is a typo or an undocumented addition.
+        // The served set is exactly (device Feature keys) ∪ (Luma extension
+        // keys) ∪ (keys cosmos was captured serving), minus the keys withheld
+        // on privacy grounds. Anything else is a typo or an undocumented addition.
         let mut expected: Vec<&str> = FEATURE_KEYS
             .iter()
+            .chain(LUMA_FEATURE_KEYS.iter())
             .map(|(key, _)| *key)
             .chain(
                 CAPTURED_COSMOS_ASSIGNMENTS
@@ -495,10 +518,10 @@ mod tests {
         assert_eq!(
             served.keys().copied().collect::<Vec<_>>(),
             expected,
-            "served keys must be the device's Feature keys plus the captured cosmos set"
+            "served keys must be the device's Feature keys, Luma extension keys, plus the captured cosmos set"
         );
 
-        for (key, want_arm) in FEATURE_KEYS {
+        for (key, want_arm) in FEATURE_KEYS.iter().chain(LUMA_FEATURE_KEYS.iter()) {
             let flag = served[key];
             // An empty key is dropped device-side with "somehow have null or
             // empty key".

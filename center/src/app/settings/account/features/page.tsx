@@ -91,6 +91,26 @@ const WEARER_COPY: Record<string, { label: string; description: string }> = {
     label: "Network reset",
     description: "Show the reset option in About. Reopen About after changes.",
   },
+  luma_palm_gestures_enabled: {
+    label: "Palm finger shortcuts",
+    description:
+      "Curl a finger on Home for quick actions with a finger-anchored Laser Ink ring. Adapts automatically while music is playing.",
+  },
+  luma_palm_volume_dial_enabled: {
+    label: "Palm depth volume dial",
+    description:
+      "Hold Ring + Pinky on Home for a Laser Ink volume ring, then push your hand out or pull closer to adjust volume.",
+  },
+  luma_palm_two_hand_enabled: {
+    label: "Two-hand quick pinch",
+    description:
+      "Raise your other hand while projecting on Home and pinch on your free hand to pause music or ask Vision what you see.",
+  },
+  luma_palm_custom_prompt: {
+    label: "Custom finger shortcut prompt",
+    description:
+      "Optional AI prompt run silently when you hold Middle + Ring on Home while idle. Leave blank for Catch Me Up.",
+  },
 };
 
 // INFERRED presentation of Cosmos flag_overrides::FEATURES warnings. The
@@ -105,6 +125,9 @@ const WARNING_COPY: Record<string, string | null> = {
   fitness_tracker_enabled: "Records sensitive activity and location data.",
   fitness_tracker_extra_data_enabled: "Includes motion and location data. Requires Fitness tracking.",
   network_reset_enabled: "This shows the reset option; it does not reset your Pin.",
+  luma_palm_gestures_enabled: "Experimental. Requires the updated Pin release.",
+  luma_palm_volume_dial_enabled: "Requires Palm finger shortcuts.",
+  luma_palm_two_hand_enabled: "Requires Palm finger shortcuts.",
 };
 
 export default function Page() {
@@ -288,7 +311,14 @@ function FlagRow({ flag, busy, error, delivery, onWrite, onRevert }: {
           <Switch checked={Boolean(flag.effective)} onChange={onWrite} label={flag.effective ? "On" : "Off"} disabled={busy} />
         ) : (
           <div className={styles.scalarControl}>
-            <input className={styles.scalarInput} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={busy} aria-label={`${flag.label}${usesSeconds ? " in seconds" : " value"}`} />
+            <input
+              className={styles.scalarInput}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              disabled={busy}
+              placeholder={flag.name === "luma_palm_custom_prompt" ? "e.g. What am I looking at?" : undefined}
+              aria-label={`${flag.label}${usesSeconds ? " in seconds" : " value"}`}
+            />
             <button
               className={styles.scalarSave}
               type="button"

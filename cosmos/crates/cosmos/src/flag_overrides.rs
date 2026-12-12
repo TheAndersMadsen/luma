@@ -226,6 +226,44 @@ pub const FEATURES: &[Feature] = &[
             "Destructive surface. This flag exposes the UI but never executes a reset by itself.",
         ),
     },
+    Feature {
+        key: "luma_palm_gestures_enabled",
+        label: "Palm finger shortcuts",
+        description: "Uses Tickle's 3D finger tracking on Home with a finger-anchored Laser Ink ring. Idle: Middle = Vision look, Ring = Snap photo, Pinky = Open Tickle, Middle + Ring = Catch Me Up (or custom prompt). While music plays: Middle = Pause, Ring = Next, Pinky = Previous, Middle + Ring = Favorite.",
+        category: "Experiments",
+        evidence: "implemented",
+        delivery: "next_sync",
+        warning: Some(
+            "Experimental Luma extension (requires signed Pin release with PalmGestureHooks). Subscribes to HATS finger tracking only while Home is open and unlocked; closing all fingers or losing projection cancels safely.",
+        ),
+    },
+    Feature {
+        key: "luma_palm_volume_dial_enabled",
+        label: "Palm depth volume dial",
+        description: "Hold Ring + Pinky on Home to open a Laser Ink volume ring, then push your palm away to turn volume up or pull closer to turn it down.",
+        category: "Experiments",
+        evidence: "implemented",
+        delivery: "next_sync",
+        warning: Some("Experimental Luma extension. Requires Palm finger shortcuts on."),
+    },
+    Feature {
+        key: "luma_palm_two_hand_enabled",
+        label: "Two-hand quick pinch",
+        description: "Raise your free hand while projecting on Home and pinch thumb + index on the off-hand to pause playback or ask Vision what you're looking at.",
+        category: "Experiments",
+        evidence: "implemented",
+        delivery: "next_sync",
+        warning: Some("Experimental Luma extension. Requires Palm finger shortcuts on."),
+    },
+    Feature {
+        key: "luma_palm_custom_prompt",
+        label: "Custom finger shortcut prompt",
+        description: "Optional AI request sent silently through Cosmos when you hold Middle + Ring on Home while idle. Leave blank to run Catch Me Up.",
+        category: "Experiments",
+        evidence: "implemented",
+        delivery: "next_sync",
+        warning: None,
+    },
 ];
 
 /// The feature a wearer may choose under `key`, if any.

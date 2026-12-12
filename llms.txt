@@ -34,6 +34,7 @@ interoperability identifiers.
 - [What your Center does](docs/center.md): the web control panel, feature by feature
 - [Architecture](docs/architecture.md): components, data ownership, how the Pin talks to Luma
 - [The assistant runtime](docs/assistant.md): routes, deadlines, policy, music rules
+- [Luma Palm Gestures](docs/palm-gestures.md): opt-in wireless 3D palm finger shortcuts, volume dial, two-hand pinch, and custom prompt
 - [App privacy](docs/privacy.md): what each app sees and sends
 
 ## How-to guides
