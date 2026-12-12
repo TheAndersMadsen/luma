@@ -12,6 +12,7 @@ import {
   CommunityIcon,
   ExternalLinkIcon,
   GenericMusicIcon,
+  HealthIcon,
   InfoIcon,
   SettingsIcon,
   SignOutIcon,
@@ -208,6 +209,7 @@ export function NavMenu() {
   const settingsActive = isRouteMatch(pathname, "/settings", true);
   const assistantActive = isRouteMatch(pathname, "/settings/account/services");
   const musicActive = isRouteMatch(pathname, "/settings/account/music");
+  const healthActive = isRouteMatch(pathname, "/health");
   const wifiActive = isRouteMatch(pathname, "/wifi");
   const updatesActive = isRouteMatch(pathname, UPDATES_SETTINGS_HREF);
   const aboutActive = isRouteMatch(pathname, "/settings/about");
@@ -331,6 +333,18 @@ export function NavMenu() {
                 <GenericMusicIcon size={16} />
               </span>
               <span className={styles.navMenuItemLabel}>Music</span>
+            </Link>
+
+            <Link
+              href="/health"
+              aria-current={healthActive ? "page" : undefined}
+              className={`${styles.navMenuItem} ${healthActive ? styles.navMenuItemActive : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <span className={styles.navMenuItemIcon} aria-hidden="true">
+                <HealthIcon size={16} />
+              </span>
+              <span className={styles.navMenuItemLabel}>Health</span>
             </Link>
 
             <Link

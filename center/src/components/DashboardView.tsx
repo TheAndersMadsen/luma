@@ -32,15 +32,32 @@ import {
 import { albumTint, callDisplayName, formatTimestamp, isSealedEvent } from "@/lib/format";
 import { musicPresentation, musicProviderLabel } from "@/lib/musicActivityPresentation";
 import { useDashboard, type DashboardQueryData } from "@/lib/queries";
-
-/*
- * The health tile was gated in the real .Center behind the per-user `healthPage`
- * feature-flag allowlist (staff-only beta), most wearers never saw it. Default
- * OFF so it no longer shows to everyone. Enable with NEXT_PUBLIC_FEATURE_HEALTH=1.
- */
-const HEALTH_PAGE_ENABLED = process.env.NEXT_PUBLIC_FEATURE_HEALTH === "1";
+import { useNutritionGlance } from "@/components/NutritionToday";
 
 const MEMORIES_DESCRIPTION = "Recent photos, notes, music, and answers from your Ai Pin.";
+
+/*
+ * The Health tile. humane.center had a Health page gated behind the per-user
+ * `healthPage` allowlist (`flag_overrides.rs`); its contents were never
+ * recovered, so the old tile just said "Coming soon". This one shows the
+ * wearer's own nutrition for today and opens the Health page. It fetches its own
+ * glance and renders nothing when there is nothing to show, so it never prints an
+ * empty card for a wearer who does not use the food experience.
+ */
+function HealthTile() {
+  const { summary } = useNutritionGlance();
+  if (!summary) return null;
+  return (
+    <Link href="/health" className={`${styles.card} ${styles.healthCard}`}>
+      <div className={styles.cardHead}>
+        <HealthIcon size={16} />
+        Health
+      </div>
+      <span className={styles.healthTitle}>{summary.headline}</span>
+      {summary.sub ? <span className={styles.cardTimestamp}>{summary.sub}</span> : null}
+    </Link>
+  );
+}
 
 function MemoriesEmptyIcon({ size = 56 }: { size?: number }) {
   return (
@@ -135,7 +152,6 @@ export function DashboardView({
   }
 
   const content = data.data;
-  const { health } = content;
   const degradedParts = partsInState(content.provenance, "degraded");
   const absentParts = partsInState(content.provenance, "absent");
   const counts = countDashboardItems(content);
@@ -154,9 +170,8 @@ export function DashboardView({
     phoneCalls: callSlots,
   } = selectFrontpageSlots(content, filter);
   const presentedMusicSlots = musicSlots.map(musicPresentation);
-  const healthData = HEALTH_PAGE_ENABLED && filter === "all" ? (health[0] ?? null) : null;
 
-  const isDashboardEmpty = counts.all === 0 && !healthData;
+  const isDashboardEmpty = counts.all === 0;
   const isFilteredEmpty = !isDashboardEmpty && isFiltered && counts[filter] === 0;
 
   const viewToggle = !isDashboardEmpty ? (
@@ -397,16 +412,7 @@ export function DashboardView({
                       </Link>
                     ))}
 
-                    {healthData ? (
-                      <div className={`${styles.card} ${styles.healthCard}`}>
-                        <div className={styles.cardHead}>
-                          <HealthIcon size={16} />
-                          Health
-                        </div>
-                        <span className={styles.healthTitle}>Track your health</span>
-                        <span className={styles.comingSoon}>Coming soon</span>
-                      </div>
-                    ) : null}
+                    {filter === "all" ? <HealthTile /> : null}
                   </div>
 
                   {isFiltered ? (
