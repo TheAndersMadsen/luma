@@ -17,8 +17,33 @@ import { StatusChip } from "./Status";
  */
 
 type StepKind = "action" | "observation" | "answer";
-type TraceStep = { kind: StepKind; name: string; source: "device" | "server"; text: string; input: string; elapsed_ms: number };
-type Turn = { id: string; role: "you" | "cosmos"; text: string; cue?: string; steps: TraceStep[]; streaming: boolean };
+type TraceStep = {
+  kind: StepKind;
+  name: string;
+  source: "device" | "server";
+  /** The model's rationale for an action/answer step, when it supplied one. */
+  thought: string;
+  /** Action arguments (JSON) for an action step. Empty otherwise. */
+  input: string;
+  /** Observation text, or the spoken answer. */
+  text: string;
+  /** Milliseconds from the start of the turn to when this step was streamed. */
+  elapsed_ms: number;
+};
+type Turn = {
+  id: string;
+  role: "you" | "cosmos";
+  text: string;
+  cue?: string;
+  steps: TraceStep[];
+  streaming: boolean;
+  /** The engine's run budget (ms) for this turn, from the `start` event. */
+  budgetMs?: number;
+  /** The hard 90 s device deadline (ms) past which a Pin discards the turn. */
+  deadlineMs?: number;
+  /** Wall-clock for the whole turn (ms), from the `done` event. */
+  totalMs?: number;
+};
 
 /** Explain an answerless completed turn without pretending Center ran it on a Pin. */
 function assistantCompletionMessage(
@@ -156,6 +181,54 @@ function stepLabel(name: string): string {
 function formatStepTime(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return "";
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+}
+
+function truncate(text: string, max: number): string {
+  const trimmed = (text ?? "").trim();
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, max - 1)}…`;
+}
+
+/**
+ * Renders the assistant's trace as an ordered list: each action (its label, the
+ * model's reasoning, and the arguments it called with), each observation that
+ * came back, and the final answer step's reasoning. Cosmos streams all of this
+ * on `/assistant/stream`; the Pin never sees it, but the owner can here.
+ */
+function TimelineItems({ steps, pendingLast = false }: { steps: TraceStep[]; pendingLast?: boolean }) {
+  return (
+    <>
+      {steps.map((step, index) => {
+        if (step.kind === "observation") {
+          const observed = truncate(step.text, 220);
+          return (
+            <li key={`o${index}`} className={styles.obsRow}>
+              <span className={styles.obs}>→ {observed || "done"}</span>
+            </li>
+          );
+        }
+        const isAnswer = step.kind === "answer";
+        const pending = pendingLast && index === steps.length - 1 && step.kind === "action";
+        const thought = truncate(step.thought, 400);
+        const input = (step.input ?? "").trim();
+        return (
+          <li key={`a${index}`} className={pending ? styles.stepPending : undefined}>
+            <span className={styles.stepLine}>
+              <span className={styles.stepName}>{isAnswer ? "Answer" : stepLabel(step.name)}</span>
+              {step.source === "device" ? <span className={styles.stepBadge}>Pin</span> : null}
+              {step.elapsed_ms > 0 ? <span className={styles.obs}> · {formatStepTime(step.elapsed_ms)}</span> : null}
+            </span>
+            {thought ? <p className={styles.stepThought}>{thought}</p> : null}
+            {input && input !== "{}" ? (
+              <code className={styles.stepInput} title={input}>
+                {truncate(input, 160)}
+              </code>
+            ) : null}
+          </li>
+        );
+      })}
+    </>
+  );
 }
 
 export function AiMicChat({
@@ -407,7 +480,17 @@ export function AiMicChat({
               if (!data.length) continue;
               let parsed: Record<string, unknown>;
               try { parsed = JSON.parse(data.join("\n")); } catch { continue; }
-              if (name === "cue") {
+              if (name === "start") {
+                // The engine's run budget and the hard 90 s device deadline, so
+                // the live view can show elapsed against the time it has.
+                const budgetMs = Number(parsed.budget_ms);
+                const deadlineMs = Number(parsed.device_deadline_ms);
+                patch((t) => ({
+                  ...t,
+                  budgetMs: Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : t.budgetMs,
+                  deadlineMs: Number.isFinite(deadlineMs) && deadlineMs > 0 ? deadlineMs : t.deadlineMs,
+                }));
+              } else if (name === "cue") {
                 const cue = String(parsed.text ?? "");
                 patch((t) => ({ ...t, cue }));
                 cueSpoken = speak(cue);
@@ -415,6 +498,9 @@ export function AiMicChat({
                 const step = parsed as unknown as TraceStep;
                 if (step.kind === "answer") reply = step.text;
                 patch((t) => ({ ...t, text: step.kind === "answer" ? step.text : t.text, steps: [...t.steps, step] }));
+              } else if (name === "done") {
+                const totalMs = Number(parsed.total_ms);
+                patch((t) => ({ ...t, totalMs: Number.isFinite(totalMs) && totalMs > 0 ? totalMs : t.totalMs }));
               }
             }
           }
@@ -522,66 +608,81 @@ export function AiMicChat({
         {/* Only "you" turns are styled differently. There is no `.cosmos` class,
             and indexing for one produced className="undefined". */}
         {turns.map((t) => {
-          const toolSteps = t.steps.filter((step) => step.kind === "action");
-          const latestTool = toolSteps[toolSteps.length - 1];
+          const timeline = t.steps.filter((step) => step.kind === "action" || step.kind === "observation");
+          const actionCount = t.steps.filter((step) => step.kind === "action").length;
           const answerStep = t.steps.find((step) => step.kind === "answer");
-          const elapsedLabel = formatStepTime(answerStep?.elapsed_ms ?? latestTool?.elapsed_ms ?? 0);
+          const latestAction = [...t.steps].reverse().find((step) => step.kind === "action");
+          const latestStep = t.steps[t.steps.length - 1];
+          const lastIsPendingAction = latestStep?.kind === "action";
+          const liveElapsed = formatStepTime(latestStep?.elapsed_ms ?? 0);
+          const budgetLabel = formatStepTime(t.budgetMs ?? 0);
+          const totalLabel = formatStepTime(
+            t.totalMs ?? answerStep?.elapsed_ms ?? latestStep?.elapsed_ms ?? 0,
+          );
+          const answerThought = (answerStep?.thought ?? "").trim();
+          const hasTrace = timeline.length > 0 || answerThought.length > 0;
+          const summaryLabel =
+            (actionCount > 0 ? (actionCount === 1 ? "1 tool" : `${actionCount} tools`) : "Trace") +
+            (totalLabel ? ` · ${totalLabel}` : "");
           return (
             <article key={t.id} className={`${styles.turn} ${t.role === "you" ? styles.you : ""}`}>
               <span className={styles.who}>{t.role === "you" ? "You" : "Ai Mic"}</span>
               <div className={styles.body}>
                 {t.cue && <p className={styles.cue} role="status">{t.cue}</p>}
-                {t.text ? (
-                  <>
-                    <p className={styles.say}>{t.text}</p>
-                    {t.role === "cosmos" && !t.streaming ? (
-                      <>
-                        {toolSteps.length > 0 ? (
-                          <details className={styles.trace}>
-                            <summary>
-                              {toolSteps.length === 1 ? "1 tool" : `${toolSteps.length} tools`}
-                              {elapsedLabel ? ` · ${elapsedLabel}` : ""}
-                            </summary>
-                            <ol>
-                              {toolSteps.map((step, index) => (
-                                <li key={`${step.name}-${index}`}>
-                                  <span className={styles.stepName}>{stepLabel(step.name)}</span>
-                                  {step.elapsed_ms > 0 ? (
-                                    <span className={styles.obs}> · {formatStepTime(step.elapsed_ms)}</span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ol>
-                          </details>
-                        ) : null}
-                        <div className={styles.turnActions}>
-                          <button
-                            type="button"
-                            className={styles.turnAction}
-                            onClick={() => void copyReply(t.id, t.text)}
-                          >
-                            {copiedId === t.id ? "Copied" : "Copy"}
-                          </button>
-                          {status?.speech && !busy ? (
-                            <button
-                              type="button"
-                              className={styles.turnAction}
-                              onClick={() => void speak(t.text)}
-                            >
-                              Listen
-                            </button>
-                          ) : null}
-                        </div>
-                      </>
+
+                {t.role === "cosmos" && t.streaming ? (
+                  <div className={styles.live} role="status" aria-live="polite">
+                    <div className={styles.liveHead}>
+                      <StatusChip
+                        tone="live"
+                        label={latestAction ? `${stepLabel(latestAction.name)}…` : "Thinking"}
+                      />
+                      {liveElapsed || budgetLabel ? (
+                        <span className={styles.liveClock}>
+                          {liveElapsed || "0ms"}
+                          {budgetLabel ? <span className={styles.obs}> / {budgetLabel}</span> : null}
+                        </span>
+                      ) : null}
+                    </div>
+                    {timeline.length > 0 ? (
+                      <ol className={styles.timeline}>
+                        <TimelineItems steps={timeline} pendingLast={lastIsPendingAction} />
+                      </ol>
                     ) : null}
-                  </>
-                ) : t.streaming && !t.cue ? (
-                  <div className={styles.thinking} role="status">
-                    <StatusChip
-                      tone="live"
-                      label={latestTool ? `${stepLabel(latestTool.name)}…` : "Working"}
-                    />
                   </div>
+                ) : null}
+
+                {t.text ? <p className={styles.say}>{t.text}</p> : null}
+
+                {t.role === "cosmos" && !t.streaming && t.text ? (
+                  <>
+                    {hasTrace ? (
+                      <details className={styles.trace}>
+                        <summary>{summaryLabel}</summary>
+                        <ol>
+                          <TimelineItems steps={t.steps} />
+                        </ol>
+                      </details>
+                    ) : null}
+                    <div className={styles.turnActions}>
+                      <button
+                        type="button"
+                        className={styles.turnAction}
+                        onClick={() => void copyReply(t.id, t.text)}
+                      >
+                        {copiedId === t.id ? "Copied" : "Copy"}
+                      </button>
+                      {status?.speech && !busy ? (
+                        <button
+                          type="button"
+                          className={styles.turnAction}
+                          onClick={() => void speak(t.text)}
+                        >
+                          Listen
+                        </button>
+                      ) : null}
+                    </div>
+                  </>
                 ) : null}
               </div>
             </article>
