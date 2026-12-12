@@ -209,7 +209,14 @@ test("an Ai Mic row keeps the outline of the reasoning Cosmos saved for it", asy
 });
 
 test("an answer's reasoning is read from Cosmos for the signed-in wearer", async () => {
-  answer = () => ({ status: 200, json: SAVED_RUN });
+  const withMeta = {
+    ...SAVED_RUN,
+    provider: "openai_compatible",
+    model: "glm-5.4",
+    effort: "medium",
+    transport: "pin",
+  };
+  answer = () => ({ status: 200, json: withMeta });
   const result = await events.getEventTrace("q/2?x");
 
   const request = lastRequest();
@@ -218,7 +225,13 @@ test("an answer's reasoning is read from Cosmos for the signed-in wearer", async
   assert.equal(request.headers["x-forwarded-client-cert"], "U:wearer-1");
   assert.equal(request.headers["x-cosmos-edge-token"], "edge-proof");
   assert.equal(result.state, "live");
-  assert.deepEqual(result.data, SAVED_RUN);
+  assert.deepEqual(result.data, withMeta);
+
+  // Older saved traces without run metadata still parse cleanly.
+  answer = () => ({ status: 200, json: SAVED_RUN });
+  const legacy = await events.getEventTrace("q-legacy");
+  assert.equal(legacy.state, "live");
+  assert.deepEqual(legacy.data, SAVED_RUN);
 });
 
 test("no saved reasoning is an answer, and an outage is not that answer", async () => {

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import styles from "@/app/talk/talk.module.css";
 import type { AssistantTraceStep } from "@/lib/contracts/events";
-import { AssistantTraceSteps, formatStepTime, stepLabel } from "./AssistantTrace";
+import { AssistantTraceSteps, formatStepTime, stepLabel, type TraceRunMeta } from "./AssistantTrace";
 import { StatusChip } from "./Status";
 
 /**
@@ -32,6 +32,8 @@ type Turn = {
   deadlineMs?: number;
   /** Wall-clock for the whole turn (ms), from the `done` event. */
   totalMs?: number;
+  /** Model provenance from the `start` event. */
+  meta?: TraceRunMeta;
 };
 
 /** Explain an answerless completed turn without pretending Center ran it on a Pin. */
@@ -395,14 +397,20 @@ export function AiMicChat({
               let parsed: Record<string, unknown>;
               try { parsed = JSON.parse(data.join("\n")); } catch { continue; }
               if (name === "start") {
-                // The engine's run budget and the hard 90 s device deadline, so
-                // the live view can show elapsed against the time it has.
+                // The engine's run budget, device deadline, and model provenance
+                // so the live view renders the same run header as saved traces.
                 const budgetMs = Number(parsed.budget_ms);
                 const deadlineMs = Number(parsed.device_deadline_ms);
+                const meta: TraceRunMeta = {
+                  provider: typeof parsed.provider === "string" && parsed.provider ? parsed.provider : undefined,
+                  model: typeof parsed.model === "string" && parsed.model ? parsed.model : undefined,
+                  effort: typeof parsed.effort === "string" && parsed.effort ? parsed.effort : undefined,
+                };
                 patch((t) => ({
                   ...t,
                   budgetMs: Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : t.budgetMs,
                   deadlineMs: Number.isFinite(deadlineMs) && deadlineMs > 0 ? deadlineMs : t.deadlineMs,
+                  meta: meta.model || meta.provider || meta.effort ? meta : t.meta,
                 }));
               } else if (name === "cue") {
                 const cue = String(parsed.text ?? "");
@@ -560,7 +568,11 @@ export function AiMicChat({
                       ) : null}
                     </div>
                     {timeline.length > 0 ? (
-                      <AssistantTraceSteps steps={timeline} pendingLast={lastIsPendingAction} />
+                      <AssistantTraceSteps
+                        steps={timeline}
+                        pendingLast={lastIsPendingAction}
+                        meta={t.meta}
+                      />
                     ) : null}
                   </div>
                 ) : null}
@@ -575,7 +587,13 @@ export function AiMicChat({
                          reasoning and tool calls show on arrival, collapsible. */
                       <details className={styles.trace} open>
                         <summary>{summaryLabel}</summary>
-                        <AssistantTraceSteps steps={t.steps} />
+                        <div className={styles.traceBody}>
+                          <AssistantTraceSteps
+                            steps={t.steps}
+                            meta={t.meta}
+                            totalMs={t.totalMs ?? answerStep?.elapsed_ms}
+                          />
+                        </div>
                       </details>
                     ) : null}
                     <div className={styles.turnActions}>

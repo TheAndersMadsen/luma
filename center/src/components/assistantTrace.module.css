@@ -1,10 +1,10 @@
-/* Shared timeline for live Ai Mic chat and saved My Data Ai Mic reasoning. */
+/* Shared T3-style tool call & reasoning inspector for live Ai Mic chat and saved My Data history. */
 
 .trace {
   margin: 6px 0 0;
 }
 
-.trace summary {
+.trace > summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -22,12 +22,12 @@
     background-color var(--transition-duration) ease-out;
 }
 
-.trace summary:hover {
+.trace > summary:hover {
   color: var(--luma-colors-white);
   background: var(--luma-colors-button-background-dark-secondary-hover);
 }
 
-.trace summary::-webkit-details-marker {
+.trace > summary::-webkit-details-marker {
   display: none;
 }
 
@@ -38,7 +38,8 @@
   transition: transform var(--transition-duration) ease-out;
 }
 
-.trace[open] .chevron {
+.trace[open] > summary .chevron,
+.toolCard[open] > summary .chevron {
   transform: rotate(90deg);
 }
 
@@ -48,6 +49,65 @@
   border-left: 1px solid var(--luma-divider);
 }
 
+/* ---------- Run metadata header ---------- */
+.metaBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--luma-divider);
+  font-size: 11px;
+  color: var(--luma-colors-crater-base);
+}
+
+.metaGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.metaPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--luma-radius-pill);
+  background: var(--luma-colors-button-background-dark-secondary-base);
+  color: var(--luma-colors-apollo-base);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.metaText {
+  font-variant-numeric: tabular-nums;
+  color: var(--luma-colors-crater-base);
+}
+
+.metaAction {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--luma-colors-crater-base);
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    color var(--transition-duration) ease-out,
+    background-color var(--transition-duration) ease-out;
+}
+
+.metaAction:hover {
+  color: var(--luma-colors-white);
+  background: var(--luma-colors-button-background-dark-secondary-base);
+}
+
+/* ---------- Timeline ---------- */
 .timeline {
   list-style: none;
   margin: 0;
@@ -57,54 +117,255 @@
   gap: 8px;
 }
 
-.timeline li {
+.timelineItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   font-size: 12px;
 }
 
+/* ---------- Thinking / Reasoning ---------- */
+.thoughtBlock {
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--luma-colors-lunar-grey-dark-200);
+}
+
+.thoughtText {
+  margin: 0;
+  color: var(--luma-colors-crater-base);
+  font-size: 12px;
+  line-height: 1.5;
+  font-style: italic;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.thoughtToggle {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--luma-colors-apollo-base);
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.thoughtToggle:hover {
+  color: var(--luma-colors-white);
+}
+
+/* ---------- Collapsible Tool Call Card ---------- */
+.toolCard {
+  border: 1px solid var(--luma-divider);
+  border-radius: 10px;
+  background: var(--luma-colors-lunar-grey-dark-base);
+  overflow: hidden;
+  transition: border-color var(--transition-duration) ease-out;
+}
+
+.toolCard:hover {
+  border-color: var(--luma-colors-lunar-grey-dark-200);
+}
+
+.toolSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.toolSummary::-webkit-details-marker {
+  display: none;
+}
+
+.toolSummaryMain {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.statusGlyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.statusOk {
+  color: var(--luma-colors-beam-base);
+}
+
+.statusWarning {
+  color: var(--luma-colors-orange-100);
+}
+
+.statusPending {
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--luma-colors-beam-base);
+  animation: lumaStepPulse 1s ease-in-out infinite;
+}
+
+.stepName {
+  flex: none;
+  font-weight: 500;
+  color: var(--luma-colors-apollo-base);
+}
+
+.toolId {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--luma-colors-penumbra-base);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--luma-colors-crater-base);
+}
+
+.stepBadge {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--luma-colors-beam-base);
+  border: 1px solid var(--luma-colors-beam-200);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.argPreview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--luma-colors-crater-grey-base);
+}
+
+.duration {
+  flex: none;
+  margin-left: auto;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--luma-colors-crater-base);
+}
+
+.collapsedPreview {
+  margin: 0 0 0 21px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--luma-colors-crater-base);
+}
+
+.toolCard[open] .collapsedPreview {
+  display: none;
+}
+
+/* ---------- Expanded Tool Inspector ---------- */
+.toolInspector {
+  padding: 10px;
+  border-top: 1px solid var(--luma-divider);
+  background: var(--luma-colors-eclipse-base);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inspectorMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--luma-colors-crater-grey-base);
+}
+
+.payloadSection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.payloadHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.payloadLabel {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--luma-colors-crater-grey-base);
+}
+
+.copyBtn {
+  padding: 1px 6px;
+  border: 1px solid var(--luma-divider);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--luma-colors-crater-base);
+  font-size: 10px;
+  cursor: pointer;
+  transition:
+    color var(--transition-duration) ease-out,
+    border-color var(--transition-duration) ease-out;
+}
+
+.copyBtn:hover {
+  color: var(--luma-colors-white);
+  border-color: var(--luma-colors-iron-base);
+}
+
+.codeBlock {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--luma-colors-lunar-grey-dark-base);
+  border: 1px solid var(--luma-divider);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--luma-colors-apollo-base);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.outputWarning {
+  border-color: color-mix(in srgb, var(--luma-colors-orange-100) 45%, transparent);
+}
+
+/* ---------- Answer / Orphan rows ---------- */
 .stepLine {
   display: flex;
   align-items: baseline;
   gap: 6px;
   flex-wrap: wrap;
-}
-
-.stepName {
-  font-family: ui-monospace, monospace;
-  color: var(--luma-colors-apollo-base);
-}
-
-.stepBadge {
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--luma-colors-apollo-base);
-  border: 1px solid var(--luma-colors-button-background-dark-secondary-base);
-  border-radius: 4px;
-  padding: 0 4px;
-}
-
-.stepThought {
-  margin: 4px 0 0;
-  color: var(--luma-colors-crater-base);
-  font-size: 12px;
-  line-height: 1.45;
-  font-style: italic;
-}
-
-.stepInput {
-  display: inline-block;
-  box-sizing: border-box;
-  max-width: 100%;
-  margin: 4px 0 0;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--luma-colors-button-background-dark-secondary-base);
-  font-family: ui-monospace, monospace;
-  font-size: 11px;
-  color: var(--luma-colors-crater-base);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .obs {
@@ -114,27 +375,11 @@
   line-height: 1.45;
 }
 
-.obsRow {
-  margin: 0;
-}
-
 .note {
   margin: 0;
   color: var(--luma-colors-crater-base);
   font-size: 12px;
   line-height: 1.45;
-}
-
-.stepPending .stepName::after {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 6px;
-  border-radius: 50%;
-  vertical-align: middle;
-  background: var(--luma-colors-apollo-base);
-  animation: lumaStepPulse 1s ease-in-out infinite;
 }
 
 @keyframes lumaStepPulse {
@@ -151,7 +396,7 @@
   .chevron {
     transition: none;
   }
-  .stepPending .stepName::after {
+  .statusPending {
     animation: none;
     opacity: 0.7;
   }

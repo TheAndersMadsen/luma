@@ -92,4 +92,38 @@ describe("Ai Mic speech lifecycle", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:synthetic-speech");
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Ai Mic" })).toBeEnabled());
   });
+
+  it("renders model provenance and interactive tool call inspection in live chat", async () => {
+    const STREAM = [
+      'event: start\ndata: {"budget_ms":70000,"device_deadline_ms":90000,"provider":"openai_compatible","model":"glm-5.4","effort":"low"}\n\n',
+      'event: step\ndata: {"kind":"action","name":"web_search","source":"server","thought":"Check current news.","input":"{\\"query\\":\\"Copenhagen weather\\"}","text":"","elapsed_ms":300}\n\n',
+      'event: step\ndata: {"kind":"observation","name":"web_search","source":"server","thought":"","input":"","text":"Clear skies and 21C across Copenhagen today.","elapsed_ms":1500}\n\n',
+      'event: step\ndata: {"kind":"answer","name":"Respond","source":"server","thought":"","input":"","text":"It is 21 degrees and clear.","elapsed_ms":2100}\n\n',
+      'event: done\ndata: {"total_ms":2100}\n\n',
+    ].join("");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/assistant/stream") return new Response(STREAM);
+        if (url === "/api/assistant/speech") return new Response("mp3");
+        throw new Error(`Unexpected fetch: ${url}`);
+      }),
+    );
+
+    render(<AiMicChat />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Voice on/ }));
+    await user.type(screen.getByRole("textbox", { name: "Message Ai Mic" }), "Weather?");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(await screen.findByText("It is 21 degrees and clear.")).toBeVisible();
+    expect(screen.getByText("glm-5.4")).toBeVisible();
+    const card = screen.getByTestId("tool-call-card");
+    expect(card).toHaveTextContent("web_search");
+    expect(card).toHaveTextContent("1.2s");
+    await user.click(card.querySelector("summary")!);
+    expect(screen.getByText("Input")).toBeVisible();
+    expect(screen.getByText("Output")).toBeVisible();
+    expect(screen.getByText("Clear skies and 21C across Copenhagen today.")).toBeVisible();
+  });
 });

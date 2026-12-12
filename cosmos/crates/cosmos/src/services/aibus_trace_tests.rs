@@ -251,6 +251,9 @@ async fn a_spoken_answer_shows_how_it_was_reached_in_my_data() {
     assert!(!steps[1]["text"].as_str().unwrap().is_empty());
     assert_eq!(steps[2]["text"], ANSWER);
     assert_eq!(trace["total_ms"], row["data"]["trace"]["totalMs"]);
+    assert_eq!(trace["model"], "scripted");
+    assert_eq!(trace["provider"], "test");
+    assert_eq!(trace["transport"], "pin");
 
     // It is the wearer's alone: not another account's, and not the device
     // plane's, whose rows stay sealed and carry no outline.
@@ -436,4 +439,9 @@ async fn a_bidirectional_run_is_kept_the_same_way() {
         page["content"][0]["data"]["trace"]["tools"],
         serde_json::json!(["recall_memory"])
     );
+    let (status, trace) = get(&app, "/notable-events/event/entry-1/trace", &wearer()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(trace["model"], "scripted");
+    assert_eq!(trace["provider"], "test");
+    assert_eq!(trace["transport"], "pin_bidi");
 }

@@ -71,9 +71,9 @@ use crate::store::{AssistantTraceLink, AssistantTraceRecord, SharedStore, SyncTi
 /// answer, so this is headroom, not a normal size.
 pub(crate) const MAX_STEPS: usize = 24;
 /// The most of a step's stated reason that is kept.
-const MAX_THOUGHT_BYTES: usize = 2 * 1024;
+const MAX_THOUGHT_BYTES: usize = 4 * 1024;
 /// The most of an action's arguments that is kept.
-const MAX_INPUT_BYTES: usize = 2 * 1024;
+const MAX_INPUT_BYTES: usize = 4 * 1024;
 /// The most of an observation or answer that is kept.
 const MAX_TEXT_BYTES: usize = 4 * 1024;
 /// The most of an action's name that is kept.
@@ -222,12 +222,52 @@ fn clipped(text: &str, limit: usize) -> String {
     format!("{}…", &text[..end])
 }
 
+/// Infrastructure provenance attached to one saved run, for the trace inspector
+/// in Center. Content-free: only operator-selected model metadata and which
+/// transport carried the turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TraceRunMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) transport: Option<String>,
+}
+
+impl TraceRunMeta {
+    pub(crate) fn from_provenance(
+        provenance: &super::llm::ModelProvenance,
+        transport: &str,
+    ) -> Self {
+        let meaningful = |value: &str| {
+            let trimmed = value.trim();
+            (!trimmed.is_empty()
+                && !matches!(
+                    trimmed,
+                    "unreported" | "unconfigured" | "none" | "provider_default"
+                ))
+            .then(|| clipped(trimmed, MAX_NAME_BYTES))
+        };
+        Self {
+            provider: meaningful(&provenance.provider),
+            model: meaningful(&provenance.model),
+            effort: meaningful(&provenance.effort),
+            transport: meaningful(transport),
+        }
+    }
+}
+
 /// A saved run, as stored and as the web reads it back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SavedTrace {
     pub(crate) steps: Vec<TraceStep>,
     /// Milliseconds from the start of the run to its answer.
     pub(crate) total_ms: u64,
+    #[serde(flatten)]
+    pub(crate) meta: TraceRunMeta,
 }
 
 impl SavedTrace {
@@ -340,6 +380,7 @@ pub(crate) struct Recorder {
     /// empty name for any other turn.
     turns: HashMap<String, String>,
     steps: Vec<TraceStep>,
+    meta: TraceRunMeta,
     done: bool,
 }
 
@@ -378,6 +419,11 @@ impl Recorder {
         Self::new(store, account, uuid::Uuid::new_v4().to_string())
     }
 
+    pub(crate) fn with_meta(mut self, meta: TraceRunMeta) -> Self {
+        self.meta = meta;
+        self
+    }
+
     fn new(store: SharedStore, account: String, run_id: String) -> Self {
         Self {
             store,
@@ -387,6 +433,7 @@ impl Recorder {
             offset_ms: 0,
             turns: HashMap::new(),
             steps: Vec::new(),
+            meta: TraceRunMeta::default(),
             done: false,
         }
     }
@@ -468,6 +515,7 @@ impl Recorder {
             trace: SavedTrace {
                 steps: self.steps.clone(),
                 total_ms,
+                meta: self.meta.clone(),
             },
         })
     }
@@ -599,6 +647,7 @@ where
 pub(crate) struct SessionRecorder {
     store: SharedStore,
     principal: Option<String>,
+    meta: TraceRunMeta,
     current: Arc<Mutex<Option<Recorder>>>,
 }
 
@@ -607,8 +656,14 @@ impl SessionRecorder {
         Self {
             store,
             principal,
+            meta: TraceRunMeta::default(),
             current: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_meta(mut self, meta: TraceRunMeta) -> Self {
+        self.meta = meta;
+        self
     }
 
     fn with_current<T>(&self, act: impl FnOnce(&mut Option<Recorder>) -> T) -> T {
@@ -622,7 +677,8 @@ impl SessionRecorder {
         match message.content.as_ref() {
             Some(Content::UnderstandingRequest(request)) => {
                 let recorder =
-                    Recorder::for_request(&self.store, self.principal.as_deref(), request);
+                    Recorder::for_request(&self.store, self.principal.as_deref(), request)
+                        .map(|recorder| recorder.with_meta(self.meta.clone()));
                 self.with_current(|current| *current = recorder);
             }
             Some(Content::Observation(turn)) => {

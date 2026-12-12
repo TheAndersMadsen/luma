@@ -271,7 +271,7 @@ describe("Ai Mic saved reasoning disclosure", () => {
     expect(await within(rows[0]!).findByText("Need the Pin's location first.")).toBeVisible();
     expect(within(rows[0]!).getByText("Pin")).toBeVisible();
     expect(within(rows[0]!).getByText("Checking weather")).toBeVisible();
-    expect(within(rows[0]!).getByText('{"place":"Copenhagen"}')).toBeVisible();
+    expect(within(rows[0]!).getByText("Copenhagen")).toBeVisible();
     expect(within(rows[0]!).getByText(/→ Sunny, 21°C/)).toBeVisible();
     expect(within(rows[0]!).getByText("Summarize the temperature clearly.")).toBeVisible();
     expect(traceCalls).toEqual(["/api/notable-events/mydata/row-traced/trace"]);
@@ -440,6 +440,145 @@ describe("Ai Mic saved reasoning disclosure", () => {
     expect(await screen.findByText("Old question")).toBeVisible();
     const link = await screen.findByRole("link", { name: /Privacy & data/i });
     expect(link).toHaveAttribute("href", "/settings/privacy");
+    client.clear();
+  });
+
+  it("renders T3-style tool call cards with run metadata, parallel pairing, full Input/Output, warning states, and Expand all", async () => {
+    const user = userEvent.setup();
+    const longOutput =
+      "Detailed weather observation from provider: Copenhagen is 21°C with clear skies, light breeze from the west at 8 km/h, humidity 48%, UV index 5, sunset at 21:42, and zero precipitation expected for the next twelve hours across the entire metropolitan area.";
+    const longThought =
+      "First I need to look up two independent facts in parallel so I can give a grounded spoken answer without burning an extra model round trip, checking both the weather in Copenhagen and the wearer's saved notes about packing lists for the weekend trip.";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(input, "https://center.test");
+        if (url.pathname === "/api/notable-events/mydata") {
+          return springPage([
+            {
+              uuid: "row-rich",
+              userCreatedAt: "2026-12-12T10:00:00Z",
+              data: {
+                eventType: "humane.respond",
+                eventData: { request: "Weather and packing notes?", response: "21°C and sunny." },
+                vote: null,
+                trace: { steps: 5, tools: ["weather", "recall_memory"], totalMs: 3000 },
+              },
+            },
+          ]);
+        }
+        if (url.pathname === "/api/notable-events/mydata/row-rich/trace") {
+          return Response.json(
+            {
+              ok: true,
+              trace: {
+                provider: "openai_compatible",
+                model: "glm-5.4",
+                effort: "medium",
+                transport: "pin_bidi",
+                steps: [
+                  {
+                    kind: "action",
+                    name: "weather",
+                    source: "server",
+                    thought: longThought,
+                    input: '{"place":"Copenhagen","units":"metric"}',
+                    text: "",
+                    elapsed_ms: 400,
+                  },
+                  {
+                    kind: "action",
+                    name: "recall_memory",
+                    source: "server",
+                    thought: "",
+                    input: '{"query":"packing list"}',
+                    text: "",
+                    elapsed_ms: 420,
+                  },
+                  {
+                    kind: "observation",
+                    name: "weather",
+                    source: "server",
+                    thought: "",
+                    input: "",
+                    text: longOutput,
+                    elapsed_ms: 1900,
+                  },
+                  {
+                    kind: "observation",
+                    name: "recall_memory",
+                    source: "server",
+                    thought: "",
+                    input: "",
+                    text: "Tool timed out after 15s",
+                    elapsed_ms: 2200,
+                  },
+                  {
+                    kind: "answer",
+                    name: "Respond",
+                    source: "server",
+                    thought: "Answer with the weather that succeeded.",
+                    input: "",
+                    text: "21°C and sunny.",
+                    elapsed_ms: 3000,
+                  },
+                ],
+                total_ms: 3000,
+              },
+            },
+            { headers: { "x-data-state": "live" } },
+          );
+        }
+        throw new Error(`Unexpected fetch: ${input}`);
+      }),
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DomainView domain="AI_MIC" />
+      </QueryClientProvider>,
+    );
+
+    const row = await screen.findByTestId("table-row");
+    await user.click(within(row).getByText(/Reasoning · 2 tools · 3\.0s/));
+
+    // Run metadata strip: model, effort, transport, and wall-clock breakdown.
+    expect(await within(row).findByText("glm-5.4")).toBeVisible();
+    expect(within(row).getByText(/medium/i)).toBeVisible();
+    expect(within(row).getByText(/Pin \(streaming\)/i)).toBeVisible();
+    expect(within(row).getByText(/Tools 1\.8s · Model 1\.2s/)).toBeVisible();
+
+    // Two distinct collapsible tool call cards paired accurately across the parallel batch.
+    const cards = within(row).getAllByTestId("tool-call-card");
+    expect(cards).toHaveLength(2);
+    expect(within(cards[0]!).getByText("weather")).toBeVisible();
+    expect(within(cards[0]!).getByText("Copenhagen")).toBeVisible();
+    expect(within(cards[0]!).getByText("1.5s")).toBeVisible();
+    expect(within(cards[0]!).getByTestId("tool-call-status")).toHaveAttribute("data-status", "ok");
+
+    expect(within(cards[1]!).getByText("recall_memory")).toBeVisible();
+    expect(within(cards[1]!).getByText(/packing list/)).toBeVisible();
+    expect(within(cards[1]!).getByText("1.8s")).toBeVisible();
+    expect(within(cards[1]!).getByTestId("tool-call-status")).toHaveAttribute("data-status", "warning");
+
+    // Expand all opens both cards and shows full untruncated pretty JSON Input and full Output.
+    await user.click(within(row).getByRole("button", { name: "Expand all" }));
+    expect(within(cards[0]!).getByText("Input")).toBeVisible();
+    expect(within(cards[0]!).getByText("Output")).toBeVisible();
+    expect(within(cards[0]!).getByText(longOutput)).toBeVisible();
+    expect(within(cards[0]!).getByText(/"units": "metric"/)).toBeVisible();
+    expect(within(cards[1]!).getByText("Tool timed out after 15s")).toBeVisible();
+
+    // Long thought expands to full text without truncation loss.
+    const showMoreThought = within(row).getByRole("button", { name: "Show full reasoning" });
+    await user.click(showMoreThought);
+    expect(within(row).getByText(longThought)).toBeVisible();
+
+    // Collapse all closes the tool cards again.
+    await user.click(within(row).getByRole("button", { name: "Collapse all" }));
+    expect(within(cards[0]!).queryByText("Input")).not.toBeInTheDocument();
+
     client.clear();
   });
 });

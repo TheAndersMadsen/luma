@@ -1272,6 +1272,10 @@ impl AiBusMain {
         )))
     }
 
+    pub(crate) fn model_provenance(&self) -> crate::assistant::llm::ModelProvenance {
+        self.engine.model().provenance()
+    }
+
     /// One bidirectional session over the Pin's request stream.
     ///
     /// Each run's reasoning is saved for My Data as it crosses the stream
@@ -1288,10 +1292,15 @@ impl AiBusMain {
             > + Send
             + 'static,
     {
+        let meta = crate::assistant::trace::TraceRunMeta::from_provenance(
+            &self.engine.model().provenance(),
+            "pin_bidi",
+        );
         let recorder = crate::assistant::trace::SessionRecorder::new(
             self.store.clone(),
             tools.principal.clone(),
-        );
+        )
+        .with_meta(meta);
         let session = crate::assistant::bidi::BidiSession::spawn_with(
             self.engine.model(),
             entitlement,
@@ -2162,11 +2171,16 @@ impl AiBusService for AiBusMain {
         &self,
         request: Request<pb::SynapseUnderstandingRequest>,
     ) -> Result<Response<Self::UnderstandStream>, Status> {
+        let meta = crate::assistant::trace::TraceRunMeta::from_provenance(
+            &self.engine.model().provenance(),
+            "pin",
+        );
         let recorder = crate::assistant::trace::Recorder::for_request(
             &self.store,
             crate::auth::principal(&request).map(|caller| caller.expose_for_authorization()),
             request.get_ref(),
-        );
+        )
+        .map(|recorder| recorder.with_meta(meta));
         let responses = self.run_understand(request).await?.into_inner();
         Ok(Response::new(crate::assistant::trace::recorded(
             recorder, responses,
@@ -2273,11 +2287,16 @@ impl AiBusService for AiBusMain {
         tools.location = inner.location.as_ref().map(|l| (l.latitude, l.longitude));
         // The run's reasoning, saved for My Data before its answer is sealed
         // and sent (`assistant::trace`).
+        let meta = crate::assistant::trace::TraceRunMeta::from_provenance(
+            &self.engine.model().provenance(),
+            "pin",
+        );
         let recorder = crate::assistant::trace::Recorder::for_request(
             &self.store,
             tools.principal.as_deref(),
             &inner,
-        );
+        )
+        .map(|recorder| recorder.with_meta(meta));
         let engine = self.engine.for_request(entitlement, tools);
         let keys = self.keys.clone();
         let directory = self.directory.clone();
