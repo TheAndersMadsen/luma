@@ -122,17 +122,34 @@ function NutritionGrid({ date }: { date: Date }) {
   );
 }
 
+function macroEnergy(intake: NutrientIntake): number {
+  return Math.max(0, intake.consumed) * (intake.type === "TOTAL_FAT" ? 9 : 4);
+}
+
 /** The day's energy and macronutrients — the calories ring beside its macro bars. */
 function HeroCard({ calories, macros }: { calories: NutrientIntake | null; macros: readonly NutrientIntake[] }) {
+  const totalMacroKcal = macros.reduce((sum, macro) => sum + macroEnergy(macro), 0);
+  const hasMacroGoal = macros.some((macro) => (macro.max ?? macro.min) !== undefined);
   return (
     <section className={styles.hero}>
       {calories ? <CaloriesRing intake={calories} /> : null}
       {macros.length > 0 ? (
         <div className={styles.macroCol}>
-          <div className={styles.cardLabel}>Macronutrients</div>
+          <div className={styles.cardHeadRow}>
+            <div className={styles.cardLabel}>Macronutrients</div>
+            {!hasMacroGoal ? (
+              <Link href="/settings/food" className={styles.cardLink}>
+                Set goals &rarr;
+              </Link>
+            ) : null}
+          </div>
           <div className={styles.bars}>
             {macros.map((macro) => (
-              <MacroBar key={macro.type} intake={macro} />
+              <MacroBar
+                key={macro.type}
+                intake={macro}
+                share={totalMacroKcal > 0 ? macroEnergy(macro) / totalMacroKcal : 0}
+              />
             ))}
           </div>
         </div>
@@ -143,7 +160,7 @@ function HeroCard({ calories, macros }: { calories: NutrientIntake | null; macro
 
 function CaloriesRing({ intake }: { intake: NutrientIntake }) {
   const goal = intake.max ?? intake.min;
-  const pct = goal && goal > 0 ? Math.min(1, intake.consumed / goal) : 0;
+  const pct = goal && goal > 0 ? Math.min(1, intake.consumed / goal) : intake.consumed > 0 ? 1 : 0;
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
   const over = goal !== undefined && intake.consumed > goal;
@@ -185,9 +202,9 @@ function CaloriesRing({ intake }: { intake: NutrientIntake }) {
   );
 }
 
-function MacroBar({ intake }: { intake: NutrientIntake }) {
+function MacroBar({ intake, share }: { intake: NutrientIntake; share: number }) {
   const goal = intake.max ?? intake.min;
-  const pct = goal && goal > 0 ? Math.min(1, intake.consumed / goal) : 0;
+  const pct = goal && goal > 0 ? Math.min(1, intake.consumed / goal) : share;
   const over = goal !== undefined && intake.consumed > goal;
   const consumed = intake.consumed.toLocaleString(undefined, { maximumFractionDigits: 1 });
   const unit = unitLabel(intake.unit);
@@ -199,14 +216,12 @@ function MacroBar({ intake }: { intake: NutrientIntake }) {
           <b>{consumed}</b> {goal !== undefined ? `/ ${goal.toLocaleString()} ${unit}` : unit}
         </span>
       </div>
-      {goal !== undefined ? (
-        <div className={styles.barTrack}>
-          <span
-            className={`${styles.barFill} ${over ? styles.barFillOver : ""}`}
-            style={{ width: `${Math.round(pct * 100)}%` }}
-          />
-        </div>
-      ) : null}
+      <div className={styles.barTrack} data-testid="macro-bar-track">
+        <span
+          className={`${styles.barFill} ${over ? styles.barFillOver : ""}`}
+          style={{ width: `${Math.round(pct * 100)}%` }}
+        />
+      </div>
     </div>
   );
 }

@@ -1301,11 +1301,43 @@ fn food_intake(
     logs: &[cosmos_protocol::common::food::FoodLog],
     goals: &pb::DailyIntakeGoals,
 ) -> FoodIntakeDto {
-    let mut nutrients = vec![NutrientType::Calories];
+    let mut nutrients = vec![
+        NutrientType::Calories,
+        NutrientType::Protein,
+        NutrientType::TotalCarbs,
+        NutrientType::TotalFat,
+    ];
     for goal in &goals.nutrient_goals {
         if let Ok(nutrient) = NutrientType::try_from(goal.r#type)
             && nutrient != NutrientType::Undefined
             && !nutrients.contains(&nutrient)
+        {
+            nutrients.push(nutrient);
+        }
+    }
+    for nutrient in [
+        NutrientType::DietaryFiber,
+        NutrientType::Sugars,
+        NutrientType::SaturatedFat,
+        NutrientType::Sodium,
+        NutrientType::Cholesterol,
+        NutrientType::Potassium,
+        NutrientType::Calcium,
+        NutrientType::Iron,
+        NutrientType::VitaminC,
+        NutrientType::VitaminA,
+        NutrientType::TransFat,
+        NutrientType::MonounsaturatedFat,
+        NutrientType::PolyunsaturatedFat,
+    ] {
+        if !nutrients.contains(&nutrient)
+            && logs.iter().any(|log| {
+                log.food_item.as_ref().is_some_and(|item| {
+                    item.nutrition_info
+                        .iter()
+                        .any(|info| info.nutrient_type == nutrient as i32 && info.value > 0.0)
+                })
+            })
         {
             nutrients.push(nutrient);
         }

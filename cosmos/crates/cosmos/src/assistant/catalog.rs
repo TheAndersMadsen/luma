@@ -687,16 +687,17 @@ const SERVER_TOOLS: &[ServerTool] = &[
     },
     ServerTool {
         name: "food_lookup",
-        description: "Nutrition facts for a packaged food or drink by name or \
-                      barcode.",
+        description: "Nutrition facts for a whole food, prepared dish, or packaged food or \
+                      drink by name or barcode.",
         parameters: query_schema,
         keyguard: true,
     },
     ServerTool {
         name: LOG_FOOD_TOOL,
         description: "Record food or drink the wearer ate or drank in their Cosmos food log \
-                      (looking up packaged nutrition facts when is_branded is true or a barcode \
-                      is given). Use this when ManageNutrition is unavailable or not offered.",
+                      with nutrition facts (USDA FoodData Central for whole and prepared \
+                      foods, Open Food Facts for branded or barcoded products). Use this \
+                      when ManageNutrition is unavailable or not offered.",
         parameters: log_food_schema,
         // Mirrors stock `FoodAgentAction(enabledInKeyguard = false)`.
         keyguard: false,
@@ -3434,10 +3435,6 @@ fn parse_food_log_items(args: &Value) -> Option<Vec<ParsedFoodLogItem>> {
     parse_food_log_item(args).map(|item| vec![item])
 }
 
-fn is_numeric_barcode(text: &str) -> bool {
-    (4..=32).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 fn format_servings(quantity: f32) -> String {
     let amount = nutrient_amount(quantity);
     if (quantity - 1.0).abs() < 0.05 {
@@ -3448,7 +3445,7 @@ fn format_servings(quantity: f32) -> String {
 }
 
 async fn log_food_entries(args: &Value, context: &ToolContext) -> ToolRun {
-    use cosmos_protocol::common::food::{FoodItem, FoodLog};
+    use cosmos_protocol::common::food::{FoodItem, FoodLog, NutrientType};
 
     let Some(items) = parse_food_log_items(args) else {
         return ToolRun::refused(
@@ -3461,18 +3458,13 @@ async fn log_food_entries(args: &Value, context: &ToolContext) -> ToolRun {
 
     let mut summaries = Vec::with_capacity(items.len());
     for entry in items {
-        let should_lookup = entry.is_branded || is_numeric_barcode(&entry.name);
-        let lookup = if should_lookup {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                crate::backends::food::lookup(&entry.name),
-            )
-            .await
-            .ok()
-            .and_then(Result::ok)
-        } else {
-            None
-        };
+        let lookup = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            crate::backends::food::lookup_for_log(&entry.name, entry.is_branded),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
         let food_item = match lookup {
             Some(found) => FoodItem {
                 request_uuid: uuid::Uuid::new_v4().to_string(),
@@ -3496,14 +3488,34 @@ async fn log_food_entries(args: &Value, context: &ToolContext) -> ToolRun {
         );
         if !food_item.brand.trim().is_empty() {
             line.push_str(&format!(" ({})", food_item.brand.trim()));
-        }
-        if let Some(kcal) = food_item.nutrition_info.iter().rev().find(|n| {
-            n.nutrient_type == cosmos_protocol::common::food::NutrientType::Calories as i32
-        }) {
+        } else if !food_item.typical_serving_size.trim().is_empty() {
             line.push_str(&format!(
-                ", {} kcal total",
-                nutrient_amount(kcal.value * entry.quantity)
+                " ({} each)",
+                food_item.typical_serving_size.trim()
             ));
+        }
+        let mut nutrition_parts = Vec::new();
+        for (nutrient_type, suffix) in [
+            (NutrientType::Calories, "kcal"),
+            (NutrientType::Protein, "g protein"),
+            (NutrientType::TotalCarbs, "g carbs"),
+            (NutrientType::TotalFat, "g fat"),
+            (NutrientType::DietaryFiber, "g fiber"),
+        ] {
+            if let Some(info) = food_item
+                .nutrition_info
+                .iter()
+                .rev()
+                .find(|n| n.nutrient_type == nutrient_type as i32)
+            {
+                nutrition_parts.push(format!(
+                    "{} {suffix}",
+                    nutrient_amount(info.value * entry.quantity)
+                ));
+            }
+        }
+        if !nutrition_parts.is_empty() {
+            line.push_str(&format!(" — {} total", nutrition_parts.join(", ")));
         }
         let log = FoodLog {
             food_item: Some(food_item),
