@@ -1,53 +1,84 @@
 /*
- * The wellness grid, ported from the recovered humane.center Wellness page
- * (`common_container`/`--wellness-grid-*` in the bundle): one column on a phone,
- * two from a wide viewport, cards sized by their own content.
+ * The wellness page, ported from the recovered humane.center Wellness page
+ * (`common_container`/`--wellness-grid-*` in the bundle): a calories ring beside
+ * the macronutrient bars, the rest of the nutrients, the day's logged meals, and
+ * a signpost to the device-local fitness history. Full-width cards that fill the
+ * column with their own internal columns, one per section.
  */
-.grid {
-  --wellness-column-width: 480px;
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
-  margin-bottom: 8px;
-}
-
-@media (min-width: 1000px) {
-  .grid {
-    grid-template-columns: repeat(2, minmax(300px, var(--wellness-column-width)));
-    align-items: start;
-  }
-}
-
-.card {
+.stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px;
-  border-radius: var(--luma-radius-surface);
-  background: var(--luma-colors-penumbra-base);
-  box-shadow: var(--outline-shadow);
+  gap: 16px;
 }
 
-.cardHead {
+/* A card surface. */
+.card,
+.hero {
+  background: var(--luma-colors-penumbra-base);
+  border-radius: var(--luma-radius-raised);
+  box-shadow: var(--outline-shadow);
+  padding: 24px;
+}
+
+.cardLabel {
   color: var(--luma-colors-crater-base);
   font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
-.cardNote {
+.cardHeadRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cardLink {
+  flex: none;
   font-size: 13px;
-  color: var(--luma-text-muted);
+  color: var(--luma-colors-crater-base);
+  transition: color var(--transition-duration) ease-out;
+}
+.cardLink:hover {
+  color: var(--luma-colors-white);
 }
 
-/* Calories — a ring, like the recovered card that spanned the tallest cell. */
-.ringWrap {
-  position: relative;
+/* Hero: calories ring beside the macronutrient bars. */
+.hero {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+@media (min-width: 720px) {
+  .hero {
+    grid-template-columns: 300px 1fr;
+    gap: 0;
+  }
+}
+
+/* Calories ring. */
+.ringCol {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 8px 0 4px;
+  gap: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--luma-divider);
+}
+@media (min-width: 720px) {
+  .ringCol {
+    padding-bottom: 0;
+    padding-right: 24px;
+    border-bottom: none;
+    border-right: 1px solid var(--luma-divider);
+  }
+}
+.ringWrap {
+  position: relative;
+  width: 188px;
+  height: 188px;
 }
 .ring {
   display: block;
@@ -55,177 +86,265 @@
 .ringTrack {
   fill: none;
   stroke: var(--luma-colors-button-background-dark-secondary-base);
-  stroke-width: 10;
+  stroke-width: 11;
 }
 .ringFill {
   fill: none;
-  stroke: var(--luma-colors-beam-base);
-  stroke-width: 10;
+  stroke: url(#healthBeam);
+  stroke-width: 11;
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.4s ease;
+  filter: drop-shadow(0 0 6px rgba(0, 255, 224, 0.35));
+  transition: stroke-dashoffset 0.5s var(--luma-ease-out);
+}
+.ringOver {
+  stroke: var(--luma-colors-orange-100);
+  filter: drop-shadow(0 0 6px rgba(235, 125, 35, 0.4));
 }
 .ringCenter {
   position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  gap: 3px;
 }
 .ringValue {
-  font-size: 28px;
-  font-weight: 600;
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
   color: var(--luma-colors-solar-base);
   font-variant-numeric: tabular-nums;
-  line-height: 1;
 }
-.ringUnit {
+.ringOf {
+  font-size: 13px;
+  color: var(--luma-text-muted);
+}
+.ringPill {
   font-size: 12px;
-  color: var(--luma-colors-crater-base);
+  font-weight: 600;
+  color: var(--luma-colors-beam-base);
+  background: rgba(0, 255, 224, 0.1);
+  padding: 5px 12px;
+  border-radius: var(--luma-radius-pill);
+}
+.ringPillOver {
+  color: var(--luma-colors-orange-100);
+  background: rgba(235, 125, 35, 0.12);
+}
+.ringNote {
+  font-size: 12px;
+  color: var(--luma-text-muted);
+  text-align: center;
+  max-width: 240px;
 }
 
-/* Macronutrients — a bar per macro against its goal. */
+/* Macronutrient bars. */
+.macroCol {
+  display: flex;
+  flex-direction: column;
+}
+@media (min-width: 720px) {
+  .macroCol {
+    padding-left: 28px;
+  }
+}
 .bars {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
+  margin-top: 16px;
 }
 .bar {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .barTop {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13px;
 }
-.barLabel {
-  color: var(--luma-colors-crater-base);
-}
-.barValue {
+.barName {
+  font-size: 14px;
+  font-weight: 600;
   color: var(--luma-colors-solar-base);
+}
+.barVal {
+  font-size: 13px;
+  color: var(--luma-text-muted);
   font-variant-numeric: tabular-nums;
 }
+.barVal b {
+  color: var(--luma-colors-solar-base);
+  font-weight: 600;
+}
 .barTrack {
-  height: 6px;
-  border-radius: 999px;
+  height: 9px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-button-background-dark-secondary-base);
   overflow: hidden;
 }
 .barFill {
   display: block;
   height: 100%;
-  border-radius: 999px;
-  background: var(--luma-colors-beam-base);
-  transition: width 0.4s ease;
+  border-radius: var(--luma-radius-pill);
+  background: linear-gradient(90deg, var(--luma-colors-marine), var(--luma-colors-beam-base));
+  transition: width 0.5s var(--luma-ease-out);
+}
+.barFillOver {
+  background: var(--luma-colors-orange-100);
 }
 
-/* Nutrients — the rest of the tracked totals, one per row. */
-.nutrientRows {
-  display: flex;
-  flex-direction: column;
+/* Nutrients — the rest of the tracked totals, two columns on a wide card. */
+.nutRows {
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: 32px;
+  margin-top: 16px;
 }
-.nutrientRow {
+@media (min-width: 560px) {
+  .nutRows {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.nutRow {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--luma-divider);
   font-size: 14px;
 }
-.nutrientRow:last-child {
-  border-bottom: none;
-}
-.nutrientLabel {
+.nutName {
   color: var(--luma-colors-crater-base);
 }
-.nutrientValue {
+.nutVal {
   color: var(--luma-colors-solar-base);
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
   text-align: right;
 }
+.nutVal small {
+  color: var(--luma-text-muted);
+  font-weight: 500;
+}
 
-/* Day navigation — the recovered page browsed by date with a calendar; this is
-   its reduced form, a prev / day / next stepper that cannot run past today. */
-.dayNav {
+/* Logged meals. */
+.meals {
+  margin-top: 8px;
+}
+.mealTotal {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--luma-divider);
+  font-size: 13px;
+  color: var(--luma-colors-crater-base);
+}
+.mealTotal b {
+  color: var(--luma-colors-solar-base);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+/* Fitness signpost — a link to the device-local fitness history. */
+.signpost {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 20px;
+  gap: 16px;
+  background: var(--luma-colors-penumbra-200);
+  border-radius: var(--luma-radius-surface);
+  box-shadow: var(--outline-shadow);
+  padding: 18px 22px;
+  transition: background var(--transition-duration) ease-out;
 }
-.dayArrow {
+.signpost:hover {
+  background: var(--luma-colors-penumbra-base);
+}
+.signIcon {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--luma-radius-control);
+  background: var(--luma-colors-button-background-dark-secondary-base);
+  color: var(--luma-colors-crater-base);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  border: 1px solid var(--luma-colors-iron-base);
+}
+.signText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.signTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--luma-colors-solar-base);
+}
+.signSub {
+  font-size: 13px;
+  color: var(--luma-text-muted);
+}
+.signLink {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--luma-colors-beam-base);
+}
+
+/* Day navigation — a prev / day / next pill that cannot run past today. */
+.dayNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--luma-colors-penumbra-base);
+  border-radius: var(--luma-radius-pill);
+  padding: 4px;
+  box-shadow: var(--outline-shadow);
+}
+.dayArrow {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--luma-radius-pill);
   background: transparent;
   color: var(--luma-colors-crater-base);
   font-size: 18px;
   line-height: 1;
-  cursor: pointer;
-  transition: color var(--transition-duration) ease-out;
-}
-.dayArrow:disabled {
-  opacity: 0.35;
-  cursor: default;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--transition-duration) ease-out, color var(--transition-duration) ease-out;
 }
 .dayArrow:not(:disabled):hover {
+  background: var(--luma-colors-button-background-dark-secondary-base);
   color: var(--luma-colors-white);
+}
+.dayArrow:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 .dayLabel {
-  min-width: 128px;
+  min-width: 118px;
   text-align: center;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--luma-colors-solar-base);
-}
-.dayToday {
-  margin-left: 4px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--luma-colors-iron-base);
-  background: transparent;
-  color: var(--luma-colors-crater-base);
-  font-size: 12px;
-  cursor: pointer;
-  transition: color var(--transition-duration) ease-out;
-}
-.dayToday:hover {
-  color: var(--luma-colors-white);
 }
 
-/* Section groups below the grid (Logged, Fitness). */
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 16px;
-}
-.groupHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 4px 0 2px;
-}
-.groupTitle {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--luma-colors-solar-base);
-}
-.groupLink {
-  flex: none;
-  font-size: 13px;
-  color: var(--luma-colors-crater-base);
-  text-decoration: none;
-  transition: color var(--transition-duration) ease-out;
-}
-.groupLink:hover {
-  color: var(--luma-colors-white);
+/* Empty state. */
+.empty {
+  background: var(--luma-colors-penumbra-base);
+  border-radius: var(--luma-radius-raised);
+  box-shadow: var(--outline-shadow);
+  padding: 24px;
+  font-size: 14px;
+  color: var(--luma-text-muted);
 }

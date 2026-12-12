@@ -8,9 +8,8 @@ import { SessionReconnect } from "@/components/SessionReconnect";
 import { SectionSkeleton } from "@/components/States";
 import { StatusMessage } from "@/components/Status";
 import { LoggedMeals, dayKey, splitNutrients, useFoodIntake } from "@/components/NutritionToday";
-import { describeIntake, intakeNote, nutrientLabel } from "@/app/settings/food/nutrients";
+import { describeIntake, intakeNote, nutrientLabel, unitLabel } from "@/app/settings/food/nutrients";
 import type { NutrientIntake } from "@/lib/contracts/food";
-import settings from "@/app/settings/settings.module.css";
 import styles from "./health.module.css";
 
 /**
@@ -21,81 +20,57 @@ import styles from "./health.module.css";
  * `healthPage` allowlist; its grid of Calories, Macronutrients, Nutrients, Steps
  * and Light cards and its date calendar survive only as CSS in the recovered
  * bundle (`common_container`/`--wellness-grid-*`, `style_calendar`). This rebuilds
- * that layout for the data Luma holds today (nutrition); Steps, Light and
- * workouts are device-local fitness, linked below.
+ * that layout for the data Luma holds today (nutrition): a calories ring, the
+ * macronutrients against their goals, the rest of the tracked nutrients, and the
+ * day's logged meals. Steps, Light and workouts are device-local fitness, linked
+ * below (`center/src/app/settings/pin/fitness`).
  */
 export function HealthView() {
   const [date, setDate] = useState(() => new Date());
-  const atToday = dayKey(date) === dayKey(new Date());
-  const shiftDay = (delta: number) =>
-    setDate((cur) => {
-      const next = new Date(cur);
-      next.setDate(next.getDate() + delta);
-      return next;
-    });
 
   return (
     <Shell>
       <Page width="content">
-        <PageHeader title="Health" description="Your day's nutrition from your Ai Pin." />
-
-        <div className={styles.dayNav}>
-          <button type="button" className={styles.dayArrow} onClick={() => shiftDay(-1)} aria-label="Previous day">
-            &lsaquo;
-          </button>
-          <span className={styles.dayLabel}>{formatDay(date)}</span>
-          <button
-            type="button"
-            className={styles.dayArrow}
-            onClick={() => shiftDay(1)}
-            disabled={atToday}
-            aria-label="Next day"
-          >
-            &rsaquo;
-          </button>
-          {atToday ? null : (
-            <button type="button" className={styles.dayToday} onClick={() => setDate(new Date())}>
-              Today
-            </button>
-          )}
+        <PageHeader
+          title="Health"
+          description="Your day's nutrition from your Ai Pin."
+          actions={<DayNav date={date} onChange={setDate} />}
+        />
+        <div className={styles.stack}>
+          <NutritionGrid date={date} />
+          <LoggedCard date={date} />
+          <FitnessSignpost />
         </div>
-
-        <NutritionGrid date={date} />
-
-        <section className={styles.group} aria-labelledby="health-logged">
-          <div className={styles.groupHead}>
-            <h2 className={styles.groupTitle} id="health-logged">
-              Logged
-            </h2>
-            <Link href="/settings/food" className={styles.groupLink}>
-              Goals &amp; restrictions &rarr;
-            </Link>
-          </div>
-          <div className={settings.section}>
-            <LoggedMeals date={date} />
-          </div>
-        </section>
-
-        <section className={styles.group} aria-labelledby="health-fitness">
-          <div className={styles.groupHead}>
-            <h2 className={styles.groupTitle} id="health-fitness">
-              Fitness
-            </h2>
-            <Link href="/settings/pin/fitness" className={styles.groupLink}>
-              On your Pin &rarr;
-            </Link>
-          </div>
-          <div className={settings.section}>
-            <div className={settings.stateRow}>
-              <span className={settings.muted}>
-                Your Pin records steps, light exposure and workouts on the device. Connect your Pin to
-                view them under Fitness.
-              </span>
-            </div>
-          </div>
-        </section>
       </Page>
     </Shell>
+  );
+}
+
+/* A prev / day / next stepper that cannot run past today — the reduced form of
+   the recovered page's date calendar. */
+function DayNav({ date, onChange }: { date: Date; onChange: (date: Date) => void }) {
+  const atToday = dayKey(date) === dayKey(new Date());
+  const shiftDay = (delta: number) => {
+    const next = new Date(date);
+    next.setDate(next.getDate() + delta);
+    onChange(next);
+  };
+  return (
+    <div className={styles.dayNav} role="group" aria-label="Choose a day">
+      <button type="button" className={styles.dayArrow} onClick={() => shiftDay(-1)} aria-label="Previous day">
+        &lsaquo;
+      </button>
+      <span className={styles.dayLabel}>{formatDay(date)}</span>
+      <button
+        type="button"
+        className={styles.dayArrow}
+        onClick={() => shiftDay(1)}
+        disabled={atToday}
+        aria-label="Next day"
+      >
+        &rsaquo;
+      </button>
+    </div>
   );
 }
 
@@ -133,40 +108,60 @@ function NutritionGrid({ date }: { date: Date }) {
   const { calories, macros, others } = splitNutrients(data.intake.nutrients);
   if (!calories && macros.length === 0 && others.length === 0) {
     return (
-      <div className={settings.section}>
-        <div className={settings.stateRow}>
-          <span className={settings.muted}>
-            Nothing counted for this day. Log a meal with your Pin, or set daily goals, and it shows up
-            here.
-          </span>
-        </div>
+      <div className={styles.empty}>
+        Nothing counted for this day. Log a meal with your Pin, or set daily goals, and it shows up here.
       </div>
     );
   }
 
   return (
-    <div className={styles.grid}>
-      {calories ? <CaloriesCard intake={calories} /> : null}
-      {macros.length > 0 ? <MacrosCard macros={macros} /> : null}
+    <>
+      {calories || macros.length > 0 ? <HeroCard calories={calories} macros={macros} /> : null}
       {others.length > 0 ? <NutrientsCard others={others} /> : null}
-    </div>
+    </>
   );
 }
 
-function CaloriesCard({ intake }: { intake: NutrientIntake }) {
+/** The day's energy and macronutrients — the calories ring beside its macro bars. */
+function HeroCard({ calories, macros }: { calories: NutrientIntake | null; macros: readonly NutrientIntake[] }) {
+  return (
+    <section className={styles.hero}>
+      {calories ? <CaloriesRing intake={calories} /> : null}
+      {macros.length > 0 ? (
+        <div className={styles.macroCol}>
+          <div className={styles.cardLabel}>Macronutrients</div>
+          <div className={styles.bars}>
+            {macros.map((macro) => (
+              <MacroBar key={macro.type} intake={macro} />
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function CaloriesRing({ intake }: { intake: NutrientIntake }) {
   const goal = intake.max ?? intake.min;
   const pct = goal && goal > 0 ? Math.min(1, intake.consumed / goal) : 0;
-  const note = intakeNote(intake);
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
+  const over = goal !== undefined && intake.consumed > goal;
+  const remaining = goal === undefined ? null : Math.round(Math.abs(goal - intake.consumed));
+  const note = intakeNote(intake);
   return (
-    <section className={`${styles.card} ${styles.calories}`}>
-      <div className={styles.cardHead}>Calories</div>
+    <div className={styles.ringCol}>
       <div className={styles.ringWrap}>
-        <svg className={styles.ring} viewBox="0 0 120 120" width="128" height="128" aria-hidden="true">
+        <svg className={styles.ring} viewBox="0 0 120 120" width="188" height="188" aria-hidden="true">
+          <defs>
+            <linearGradient id="healthBeam" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="var(--luma-colors-marine)" />
+              <stop offset="1" stopColor="var(--luma-colors-beam-base)" />
+            </linearGradient>
+          </defs>
           <circle className={styles.ringTrack} cx="60" cy="60" r={radius} />
           <circle
-            className={styles.ringFill}
+            className={`${styles.ringFill} ${over ? styles.ringOver : ""}`}
             cx="60"
             cy="60"
             r={radius}
@@ -177,33 +172,60 @@ function CaloriesCard({ intake }: { intake: NutrientIntake }) {
         </svg>
         <div className={styles.ringCenter}>
           <span className={styles.ringValue}>{Math.round(intake.consumed).toLocaleString()}</span>
-          <span className={styles.ringUnit}>
-            {goal ? `of ${Math.round(goal).toLocaleString()} kcal` : "kcal"}
-          </span>
+          <span className={styles.ringOf}>{goal ? `of ${Math.round(goal).toLocaleString()} kcal` : "kcal"}</span>
         </div>
       </div>
-      {note ? <span className={styles.cardNote}>{note}</span> : null}
-    </section>
+      {remaining !== null ? (
+        <span className={`${styles.ringPill} ${over ? styles.ringPillOver : ""}`}>
+          {over ? `${remaining.toLocaleString()} kcal over` : `${remaining.toLocaleString()} kcal left`}
+        </span>
+      ) : null}
+      {note ? <span className={styles.ringNote}>{note}</span> : null}
+    </div>
   );
 }
 
-function MacrosCard({ macros }: { macros: readonly NutrientIntake[] }) {
+function MacroBar({ intake }: { intake: NutrientIntake }) {
+  const goal = intake.max ?? intake.min;
+  const pct = goal && goal > 0 ? Math.min(1, intake.consumed / goal) : 0;
+  const over = goal !== undefined && intake.consumed > goal;
+  const consumed = intake.consumed.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const unit = unitLabel(intake.unit);
   return (
-    <section className={`${styles.card} ${styles.macros}`}>
-      <div className={styles.cardHead}>Macronutrients</div>
-      <div className={styles.bars}>
-        {macros.map((macro) => {
-          const goal = macro.max ?? macro.min;
-          const pct = goal && goal > 0 ? Math.min(1, macro.consumed / goal) : 0;
+    <div className={styles.bar} title={describeIntake(intake)}>
+      <div className={styles.barTop}>
+        <span className={styles.barName}>{nutrientLabel(intake.type)}</span>
+        <span className={styles.barVal}>
+          <b>{consumed}</b> {goal !== undefined ? `/ ${goal.toLocaleString()} ${unit}` : unit}
+        </span>
+      </div>
+      {goal !== undefined ? (
+        <div className={styles.barTrack}>
+          <span
+            className={`${styles.barFill} ${over ? styles.barFillOver : ""}`}
+            style={{ width: `${Math.round(pct * 100)}%` }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function NutrientsCard({ others }: { others: readonly NutrientIntake[] }) {
+  return (
+    <section className={styles.card}>
+      <div className={styles.cardLabel}>Nutrients</div>
+      <div className={styles.nutRows}>
+        {others.map((nutrient) => {
+          const goal = nutrient.max ?? nutrient.min;
+          const consumed = nutrient.consumed.toLocaleString(undefined, { maximumFractionDigits: 1 });
+          const unit = unitLabel(nutrient.unit);
           return (
-            <div className={styles.bar} key={macro.type}>
-              <div className={styles.barTop}>
-                <span className={styles.barLabel}>{nutrientLabel(macro.type)}</span>
-                <span className={styles.barValue}>{describeIntake(macro)}</span>
-              </div>
-              <div className={styles.barTrack}>
-                <span className={styles.barFill} style={{ width: `${Math.round(pct * 100)}%` }} />
-              </div>
+            <div className={styles.nutRow} key={nutrient.type} title={describeIntake(nutrient)}>
+              <span className={styles.nutName}>{nutrientLabel(nutrient.type)}</span>
+              <span className={styles.nutVal}>
+                {consumed} <small>{goal !== undefined ? `/ ${goal.toLocaleString()} ${unit}` : unit}</small>
+              </span>
             </div>
           );
         })}
@@ -212,18 +234,60 @@ function MacrosCard({ macros }: { macros: readonly NutrientIntake[] }) {
   );
 }
 
-function NutrientsCard({ others }: { others: readonly NutrientIntake[] }) {
+/** The day's logged meals, with the day's calorie total — the intake fetch is shared (cached). */
+function LoggedCard({ date }: { date: Date }) {
+  const { data } = useFoodIntake(date);
+  const intake = data?.state === "live" ? data.intake : null;
+  const calories = intake?.nutrients.find((n) => n.type === "CALORIES");
+  const totalKcal = calories ? Math.round(calories.consumed) : null;
+  const logged = intake?.logged ?? null;
   return (
-    <section className={`${styles.card} ${styles.nutrients}`}>
-      <div className={styles.cardHead}>Nutrients</div>
-      <div className={styles.nutrientRows}>
-        {others.map((nutrient) => (
-          <div className={styles.nutrientRow} key={nutrient.type}>
-            <span className={styles.nutrientLabel}>{nutrientLabel(nutrient.type)}</span>
-            <span className={styles.nutrientValue}>{describeIntake(nutrient)}</span>
-          </div>
-        ))}
+    <section className={styles.card}>
+      <div className={styles.cardHeadRow}>
+        <div className={styles.cardLabel}>Logged</div>
+        <Link href="/settings/food" className={styles.cardLink}>
+          Goals &amp; restrictions &rarr;
+        </Link>
       </div>
+      <div className={styles.meals}>
+        <LoggedMeals date={date} />
+      </div>
+      {logged && logged > 0 ? (
+        <div className={styles.mealTotal}>
+          <span>
+            {logged.toLocaleString()} {logged === 1 ? "item" : "items"} logged
+          </span>
+          {totalKcal !== null ? (
+            <span>
+              <b>{totalKcal.toLocaleString()}</b> kcal
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </section>
+  );
+}
+
+function FitnessSignpost() {
+  return (
+    <Link href="/settings/pin/fitness" className={styles.signpost}>
+      <span className={styles.signIcon} aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path
+            d="M6.5 6.5l11 11M4 10l3-3m13 7l-3 3M9 4l2 2M15 18l2 2"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      </span>
+      <span className={styles.signText}>
+        <span className={styles.signTitle}>Fitness</span>
+        <span className={styles.signSub}>
+          Your Pin records steps, light exposure and workouts on the device. Connect your Pin to view them.
+        </span>
+      </span>
+      <span className={styles.signLink}>On your Pin &rarr;</span>
+    </Link>
   );
 }
