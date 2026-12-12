@@ -763,6 +763,8 @@ fn enforce_explicit_lookup(
             matches!(
                 call.name.as_str(),
                 "food_lookup"
+                    | "log_food"
+                    | "food_log"
                     | "web_search"
                     | "ask_online"
                     | "ask_os3"

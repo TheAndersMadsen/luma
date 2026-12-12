@@ -14,7 +14,7 @@ const MAX_FOOD_ITEM_REQUEST_UUID_BYTES: usize = 128;
 const MAX_FOOD_NUTRIENTS: usize = 64;
 const MAX_FOOD_NUMERIC_VALUE: f32 = 10_000_000.0;
 const FOOD_LOG_CAS_RETRIES: usize = 32;
-const FOOD_LOG_PLAINTEXT_KID: &str = "humane.common.food.FoodLog";
+pub(crate) const FOOD_LOG_PLAINTEXT_KID: &str = "humane.common.food.FoodLog";
 pub(super) const FOOD_LOG_SUMMARY_PLAINTEXT_KID: &str = "humane.common.food.FoodLogSummary";
 
 #[derive(Clone, PartialEq, prost::Message)]
@@ -143,6 +143,53 @@ pub(super) async fn save_food_log(
     Err(Status::aborted("food log changed concurrently; retry"))
 }
 
+/// Record one plaintext `humane.common.food.FoodLog` through the same memory
+/// and food-log store path `CaptureService.CreateMemory` uses, so Pin
+/// `GetFoodLogSummary`, Center `/capture/food-log`, Center
+/// `/account-service/food-intake`, and `DeleteMemory` all read and remove the
+/// same record.
+pub(crate) async fn record_plaintext_food_log(
+    store: &crate::store::SharedStore,
+    principal: &str,
+    log: FoodLog,
+) -> Result<String, Status> {
+    let encoded = log.encode_to_vec();
+    if decode_valid_food_log(&encoded).is_none() {
+        return Err(Status::invalid_argument("food log entry is invalid"));
+    }
+    let record = store
+        .create_memory(
+            principal,
+            crate::store::NewMemory {
+                kind: crate::store::MemoryKind::FoodLog,
+                device_local_id: String::new(),
+                bursts: 0,
+                files_per_burst: 0,
+                device_created_time: None,
+                gmt_offset: 0,
+                thumbnails: Vec::new(),
+                encrypted_location: None,
+                metadata: crate::store::CaptureMetadata::default(),
+            },
+        )
+        .await?;
+    let sealed = cosmos_protocol::common::encryption::EncryptedData {
+        encryption_information: Some(cosmos_protocol::common::encryption::EncryptionInformation {
+            kid: FOOD_LOG_PLAINTEXT_KID.to_owned(),
+        }),
+        data: encoded,
+    };
+    save_food_log(
+        store,
+        principal,
+        &record.uuid,
+        record.device_created_time.unwrap_or(record.created),
+        sealed,
+    )
+    .await?;
+    Ok(record.uuid)
+}
+
 /// Take a deleted food-log capture's entry out of the stored food log, so
 /// `GetFoodLogSummary` and the web's food log stop counting a meal the wearer
 /// deleted. Idempotent: an entry already gone is success.
@@ -229,6 +276,19 @@ pub(crate) async fn open_food_logs(
     start: crate::store::SyncTime,
     end: Option<crate::store::SyncTime>,
 ) -> Result<FoodLogWindow, Status> {
+    open_food_logs_optional_keys(store, Some(keys), principal, start, end).await
+}
+
+/// Same reader as [`open_food_logs`], allowing assistant contexts without a
+/// channel-key directory (such as focused memory-store tests) to open plaintext
+/// food-log entries while still counting any encrypted entries as `sealed`.
+pub(crate) async fn open_food_logs_optional_keys(
+    store: &crate::store::SharedStore,
+    keys: Option<&crate::keydirectory::SharedKeyDirectory>,
+    principal: &str,
+    start: crate::store::SyncTime,
+    end: Option<crate::store::SyncTime>,
+) -> Result<FoodLogWindow, Status> {
     let stored = store
         .get_account_blob(principal, crate::store::AccountBlobKind::FoodLogs)
         .await?
@@ -251,7 +311,7 @@ pub(crate) async fn open_food_logs(
             .unwrap_or_default();
         let (opened, protection) = if kid == FOOD_LOG_PLAINTEXT_KID {
             (sealed.data, FoodLogSummaryProtection::Plaintext)
-        } else {
+        } else if let Some(keys) = keys {
             let Some(opened) = keys
                 .open(&cosmos_crypto::EncryptedData {
                     kid: kid.clone(),
@@ -264,6 +324,9 @@ pub(crate) async fn open_food_logs(
                 continue;
             };
             (opened, FoodLogSummaryProtection::Encrypted(kid))
+        } else {
+            sealed_entries += 1;
+            continue;
         };
         total_bytes = total_bytes.saturating_add(opened.len());
         if total_bytes > MAX_FOOD_LOG_TOTAL_BYTES {

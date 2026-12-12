@@ -84,7 +84,8 @@ use super::runtime::{ForegroundRun, RouteClass, TERMINAL_RESERVE, Transport};
 use super::turn::context::{MEMORY_CONTEXT_POLICY, situation_line, wearer_memory};
 use super::turn::frames::{action_turn, now_ts, observation_turn};
 use super::turn::text::{
-    model_facing_observation, model_facing_tool_observation, recorded_observation, spoken_text,
+    is_stock_food_disabled_observation, model_facing_device_observation,
+    model_facing_tool_observation, recorded_observation, spoken_text,
 };
 use crate::services::gates::{self, BlockingObservation, Entitlement};
 
@@ -1160,6 +1161,9 @@ impl BidiSession {
                 if tc.name == super::engine::VISION_ACTION {
                     tools.retain(|tool| tool.name != tc.name);
                 }
+                if is_stock_food_disabled_observation(&tc.name, &obs.observation) {
+                    tools.retain(|tool| tool.name != "ManageNutrition");
+                }
                 // Mid-stream, the device's answer to `GetCurrentLocation` is
                 // the position: no new request envelope follows on this
                 // transport to carry it.
@@ -1734,6 +1738,7 @@ fn resolve_catalog(
         tools.retain(|tool| tool.name != "music_discover");
     }
     super::engine::withhold_vision_unless_offered(&mut tools, req);
+    super::engine::scope_food_tools(&mut tools, req);
     tools
 }
 
@@ -1778,7 +1783,7 @@ fn build_history(req: &pb::SynapseUnderstandingRequest, instructions: &str) -> V
                         messages.push(ChatMessage::tool_result(
                             &o.action_name,
                             "{}",
-                            &model_facing_observation(&o.observation),
+                            &model_facing_device_observation(&o.action_name, &o.observation),
                         ));
                     }
                 }

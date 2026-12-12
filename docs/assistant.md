@@ -116,6 +116,21 @@ After a successful result, Cosmos saves one language-pair history entry for the
 wearer before it returns success. This Center route and the one-off history are
 Luma extensions. The stock live-translation history shape is kept.
 
+## Food logging
+
+On an unlocked Pin, explicit food-logging and nutrition requests first issue
+the stock `ManageNutrition` action (`humane_food`). Because stock firmware
+defaults Android's `Settings.Global` `humane_food_enabled` gate to `false`
+(`FoodAgent.understandAsync` returns *"This feature is not currently available,
+please inform the user that it will be coming soon"*), both assistant
+transports detect that disabled sentinel, retire `ManageNutrition` for the rest
+of the turn, and complete the request directly in Cosmos with `log_food`,
+`food_log`, and `food_lookup`. Center chat uses those Cosmos tools directly.
+Every server-logged entry is stored in the same Cosmos food-log store that
+`CaptureService.GetFoodLogSummary`, **Health**, and **Settings → Food &
+nutrition** read, and locked Pins withhold `log_food` and `food_log` to match
+stock `FoodAgentAction(enabledInKeyguard = false)`.
+
 ## OS3
 
 The optional OS3 tool runs inside the same bounded run, so Cosmos never becomes

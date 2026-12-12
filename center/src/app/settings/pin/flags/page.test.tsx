@@ -143,4 +143,18 @@ describe("Device flags pane", () => {
     expect(screen.queryByText("Vision")).not.toBeInTheDocument();
     expect(screen.getByTestId("pin-save-button")).toBeInTheDocument();
   });
+
+  it("explains that voice food logging works via Cosmos without requiring an on-device Open Food Facts ack", async () => {
+    pane.client = usbFlagsClient(
+      gates("Food and nutrition", false, {
+        key: "humane_food_enabled",
+        restartRecommended: true,
+      }),
+    );
+    render(<PinFlagsPane />);
+
+    expect(await screen.findByText("On-device food experience")).toBeInTheDocument();
+    expect(screen.getByText(/Voice food logging already works through Cosmos/i)).toBeVisible();
+    expect(screen.queryByText(/Requires Open Food Facts and its data acknowledgement/i)).not.toBeInTheDocument();
+  });
 });

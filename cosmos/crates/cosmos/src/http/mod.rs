@@ -683,6 +683,8 @@ fn tool_status() -> Vec<ToolStatus> {
             "COSMOS_GOOGLE_MAPS_KEY",
         ),
         ("food_lookup", true, ""),
+        ("log_food", true, ""),
+        ("food_log", true, ""),
         ("remember", true, ""),
         ("recall_memory", true, ""),
         // Optional: the owner turns it on in Center, and nothing waits on it.

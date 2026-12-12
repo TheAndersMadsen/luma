@@ -211,6 +211,66 @@ fn remember_schema() -> Value {
 pub(crate) const UPDATE_NOTE_TOOL: &str = "update_note";
 pub(crate) const FORGET_NOTE_TOOL: &str = "forget_note";
 
+/// INFERRED server tools that back stock `ManageNutrition` (`FoodAgentAction`,
+/// `enabledInKeyguard = false` in `FoodAgentAction.java:12`) when the Pin's
+/// `humane_food_enabled` `Settings.Global` gate is at its default `false` or
+/// when the wearer uses Center chat. Both read and write the exact same Cosmos
+/// `MemoryKind::FoodLog` / `AccountBlobKind::FoodLogs` store as stock
+/// `CaptureService` (`FoodServiceWrapper.java:250-328`).
+pub(crate) const LOG_FOOD_TOOL: &str = "log_food";
+pub(crate) const FOOD_LOG_TOOL: &str = "food_log";
+
+fn log_food_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "description": "One or more food or drink items the wearer ate or drank.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Food or drink name (singular item name, or product name / barcode)."
+                        },
+                        "quantity": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "Number of servings consumed (defaults to 1)."
+                        },
+                        "is_branded": {
+                            "type": "boolean",
+                            "description": "True only for a named packaged/branded product (for example Coca-Cola); false for generic whole foods such as apple, eggs, or banana."
+                        }
+                    },
+                    "required": ["name"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+    })
+}
+
+fn food_log_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30,
+                "description": "How many recent days of logged food to read (1 for today, up to 30)."
+            }
+        },
+        "additionalProperties": false
+    })
+}
+
 const NOTE_QUERY_DESCRIPTION: &str = "Distinctive words from the saved note itself, enough to \
      pick out that one note.";
 
@@ -413,6 +473,8 @@ fn progress_cue_from_value(action: &str, arguments: &Value) -> Option<String> {
             "Checking nutrition for ",
             "Checking nutrition",
         ),
+        LOG_FOOD_TOOL => Some("Logging food".to_owned()),
+        FOOD_LOG_TOOL => Some("Checking your food log".to_owned()),
         "web_search" | "ask_online" | "wikipedia" | "knowledge_lookup" => {
             cue_with_subject(arguments, "query", "Looking up ", "Looking that up")
         }
@@ -629,6 +691,24 @@ const SERVER_TOOLS: &[ServerTool] = &[
                       barcode.",
         parameters: query_schema,
         keyguard: true,
+    },
+    ServerTool {
+        name: LOG_FOOD_TOOL,
+        description: "Record food or drink the wearer ate or drank in their Cosmos food log \
+                      (looking up packaged nutrition facts when is_branded is true or a barcode \
+                      is given). Use this when ManageNutrition is unavailable or not offered.",
+        parameters: log_food_schema,
+        // Mirrors stock `FoodAgentAction(enabledInKeyguard = false)`.
+        keyguard: false,
+    },
+    ServerTool {
+        name: FOOD_LOG_TOOL,
+        description: "Read the wearer's logged food and nutrition totals for today or recent \
+                      days (1 to 30 days) along with any daily intake goals. Use this when \
+                      ManageNutrition is unavailable or not offered.",
+        parameters: food_log_schema,
+        // Mirrors stock `FoodAgentAction(enabledInKeyguard = false)`.
+        keyguard: false,
     },
     ServerTool {
         name: "web_search",
@@ -2614,6 +2694,8 @@ async fn run_server_tool(name: &str, arguments: &str, context: &ToolContext) -> 
                 "food-lookup",
             )
         }
+        LOG_FOOD_TOOL => log_food_entries(&args, context).await,
+        FOOD_LOG_TOOL => read_food_log(&args, context).await,
         "music_discover" => {
             use crate::backends::music_discovery::{MusicDiscoveryError, failure_observation};
             let invalid =
@@ -3298,6 +3380,289 @@ fn describe_food(found: &crate::backends::food::FoodLookup) -> String {
         out.push_str(&format!(": {}", facts.join(", ")));
     }
     out
+}
+
+struct ParsedFoodLogItem {
+    name: String,
+    quantity: f32,
+    is_branded: bool,
+}
+
+fn parse_food_log_item(value: &Value) -> Option<ParsedFoodLogItem> {
+    let object = value.as_object()?;
+    let name = object
+        .get("name")
+        .or_else(|| object.get("FoodItemName"))
+        .and_then(Value::as_str)?
+        .trim();
+    if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+        return None;
+    }
+    let quantity = match object.get("quantity").or_else(|| object.get("Quantity")) {
+        None | Some(Value::Null) => 1.0,
+        Some(raw) => {
+            let parsed = raw.as_f64()?;
+            if !parsed.is_finite() || parsed <= 0.0 || parsed > 10_000.0 {
+                return None;
+            }
+            parsed as f32
+        }
+    };
+    let is_branded = object
+        .get("is_branded")
+        .or_else(|| object.get("IsBranded"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Some(ParsedFoodLogItem {
+        name: name.to_owned(),
+        quantity,
+        is_branded,
+    })
+}
+
+fn parse_food_log_items(args: &Value) -> Option<Vec<ParsedFoodLogItem>> {
+    if let Some(array) = args
+        .get("items")
+        .or_else(|| args.get("FoodItemList"))
+        .and_then(Value::as_array)
+    {
+        if array.is_empty() || array.len() > 8 {
+            return None;
+        }
+        return array.iter().map(parse_food_log_item).collect();
+    }
+    parse_food_log_item(args).map(|item| vec![item])
+}
+
+fn is_numeric_barcode(text: &str) -> bool {
+    (4..=32).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn format_servings(quantity: f32) -> String {
+    let amount = nutrient_amount(quantity);
+    if (quantity - 1.0).abs() < 0.05 {
+        "1 serving".to_owned()
+    } else {
+        format!("{amount} servings")
+    }
+}
+
+async fn log_food_entries(args: &Value, context: &ToolContext) -> ToolRun {
+    use cosmos_protocol::common::food::{FoodItem, FoodLog};
+
+    let Some(items) = parse_food_log_items(args) else {
+        return ToolRun::refused(
+            "Provide at least one food item with a name and positive serving quantity.",
+        );
+    };
+    let (Some(store), Some(principal)) = (&context.store, context.principal.as_deref()) else {
+        return ToolRun::failed("Food logging requires a signed-in account.", "unavailable");
+    };
+
+    let mut summaries = Vec::with_capacity(items.len());
+    for entry in items {
+        let should_lookup = entry.is_branded || is_numeric_barcode(&entry.name);
+        let lookup = if should_lookup {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                crate::backends::food::lookup(&entry.name),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+        } else {
+            None
+        };
+        let food_item = match lookup {
+            Some(found) => FoodItem {
+                request_uuid: uuid::Uuid::new_v4().to_string(),
+                item_name: found.item_name,
+                typical_serving_size: found.serving_size,
+                nutrition_info: found.nutrition,
+                brand: found.brand,
+            },
+            None => FoodItem {
+                request_uuid: uuid::Uuid::new_v4().to_string(),
+                item_name: entry.name.clone(),
+                typical_serving_size: String::new(),
+                nutrition_info: Vec::new(),
+                brand: String::new(),
+            },
+        };
+        let mut line = format!(
+            "{} of {}",
+            format_servings(entry.quantity),
+            food_item.item_name
+        );
+        if !food_item.brand.trim().is_empty() {
+            line.push_str(&format!(" ({})", food_item.brand.trim()));
+        }
+        if let Some(kcal) = food_item.nutrition_info.iter().rev().find(|n| {
+            n.nutrient_type == cosmos_protocol::common::food::NutrientType::Calories as i32
+        }) {
+            line.push_str(&format!(
+                ", {} kcal total",
+                nutrient_amount(kcal.value * entry.quantity)
+            ));
+        }
+        let log = FoodLog {
+            food_item: Some(food_item),
+            servings_consumed: entry.quantity,
+        };
+        if crate::services::capture::record_plaintext_food_log(store, principal, log)
+            .await
+            .is_err()
+        {
+            return ToolRun::failed(
+                "Could not save the food log entry right now.",
+                "unavailable",
+            );
+        }
+        summaries.push(line);
+    }
+
+    ToolRun::completed(format!("Logged {}.", summaries.join("; ")))
+}
+
+async fn read_food_log(args: &Value, context: &ToolContext) -> ToolRun {
+    use cosmos_protocol::common::food::NutrientType;
+    use std::collections::HashMap;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let days = match args.get("days").or_else(|| args.get("DayCount")) {
+        None | Some(Value::Null) => 1u32,
+        Some(raw) => match raw.as_u64().and_then(|v| u32::try_from(v).ok()) {
+            Some(value) if (1..=30).contains(&value) => value,
+            _ => return ToolRun::refused("Days must be an integer between 1 and 30."),
+        },
+    };
+    let (Some(store), Some(principal)) = (&context.store, context.principal.as_deref()) else {
+        return ToolRun::failed("Food log requires a signed-in account.", "unavailable");
+    };
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0);
+    // Matches stock `FoodServiceWrapper.getFoodLogSummary` (`FoodServiceWrapper.java:296`).
+    let start = crate::store::SyncTime::from_parts(now_secs - i64::from(days) * 86_400, 0);
+    let window = match crate::services::capture::open_food_logs_optional_keys(
+        store,
+        context.key_directory.as_ref(),
+        principal,
+        start,
+        None,
+    )
+    .await
+    {
+        Ok(window) => window,
+        Err(_) => {
+            return ToolRun::failed("Could not read your food log right now.", "unavailable");
+        }
+    };
+    let goals_line = crate::services::account::daily_intake_goals(store, principal)
+        .await
+        .ok()
+        .map(|goals| describe_intake_goals(&goals));
+
+    let period = if days == 1 {
+        "the past 24 hours".to_owned()
+    } else {
+        format!("the past {days} days")
+    };
+    if window.opened.is_empty() {
+        let mut out = if window.sealed > 0 {
+            format!(
+                "{} food log {} in {period} could not be decrypted on Cosmos.",
+                window.sealed,
+                if window.sealed == 1 {
+                    "entry"
+                } else {
+                    "entries"
+                }
+            )
+        } else {
+            format!("No food has been logged in {period}.")
+        };
+        if let Some(goals) = goals_line {
+            out.push(' ');
+            out.push_str(&goals);
+        }
+        return ToolRun::completed(out);
+    }
+
+    let mut totals: HashMap<i32, f64> = HashMap::new();
+    let mut item_lines = Vec::new();
+    for entry in window.opened.iter().rev().take(25).rev() {
+        let Some(item) = entry.log.food_item.as_ref() else {
+            continue;
+        };
+        item_lines.push(format!(
+            "{} ({})",
+            item.item_name,
+            format_servings(entry.log.servings_consumed)
+        ));
+    }
+    for entry in &window.opened {
+        let Some(item) = entry.log.food_item.as_ref() else {
+            continue;
+        };
+        for nutrient in [
+            NutrientType::Calories,
+            NutrientType::Protein,
+            NutrientType::TotalCarbs,
+            NutrientType::TotalFat,
+            NutrientType::DietaryFiber,
+            NutrientType::Sugars,
+            NutrientType::Sodium,
+        ] {
+            if let Some(info) = item
+                .nutrition_info
+                .iter()
+                .rev()
+                .find(|info| info.nutrient_type == nutrient as i32)
+            {
+                *totals.entry(nutrient as i32).or_insert(0.0) +=
+                    f64::from(info.value) * f64::from(entry.log.servings_consumed);
+            }
+        }
+    }
+
+    let mut out = format!("Logged in {period}: {}.", item_lines.join(", "));
+    let mut nutrient_parts: Vec<(usize, String)> = totals
+        .into_iter()
+        .filter_map(|(nutrient_type, total)| {
+            let (name, unit) = nutrient_name_and_unit(nutrient_type)?;
+            Some((
+                nutrient_priority(nutrient_type),
+                format!("{name} {} {unit}", nutrient_amount(total as f32)),
+            ))
+        })
+        .collect();
+    nutrient_parts.sort_by_key(|(priority, _)| *priority);
+    if !nutrient_parts.is_empty() {
+        let summary = nutrient_parts
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!(" Recorded nutrition totals: {summary}."));
+    }
+    if window.sealed > 0 {
+        out.push_str(&format!(
+            " ({} additional {} could not be decrypted.)",
+            window.sealed,
+            if window.sealed == 1 {
+                "entry"
+            } else {
+                "entries"
+            }
+        ));
+    }
+    if let Some(goals) = goals_line {
+        out.push(' ');
+        out.push_str(&goals);
+    }
+    ToolRun::completed(out)
 }
 
 fn describe_nutrient(nutrient: &cosmos_protocol::common::food::NutritionInfo) -> Option<String> {
