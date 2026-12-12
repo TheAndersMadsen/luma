@@ -511,6 +511,30 @@ impl EventVote {
     }
 }
 
+/// One Ai Mic run's saved reasoning: the steps the assistant took to reach an
+/// answer, kept so the wearer can review them beside that answer in My Data.
+///
+/// INFERRED Luma extension (`assistant::trace`): no stock RPC carries one and
+/// the Pin never reads it. Written only while the wearer's `traces` privacy
+/// setting is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssistantTraceRecord {
+    /// The stock run id (`humaneinternal.system.intent.Run.getRunId`): the
+    /// identifier of the run's first turn, which `RespondNotableEvent` records
+    /// as the history entry's `run_id` property.
+    pub run_id: String,
+    pub recorded: SyncTime,
+    /// The bounded steps as JSON text. Opaque to the store.
+    pub trace: String,
+}
+
+/// A history entry and the run that produced it, as the entry itself names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssistantTraceLink {
+    pub run_id: String,
+    pub event_identifier: String,
+}
+
 /// Which notable events a page or a count covers.
 ///
 /// Every list is a set: empty means "any". `excluded_originators` removes rows
@@ -1476,7 +1500,7 @@ pub trait Store: Send + Sync + 'static {
     /// event deleted here, no RPC exists to tell it otherwise, so this erases
     /// the cloud's record, which is what the control claims and all it claims.
     ///
-    /// The wearer's vote on the event goes with it.
+    /// The wearer's vote on the event and the reasoning saved for it go with it.
     async fn delete_event(&self, principal: &str, event_identifier: &str) -> Written<bool>;
 
     /// One page of the events [`EventFilter`] selects, in its order, with the
@@ -1514,6 +1538,41 @@ pub trait Store: Send + Sync + 'static {
         principal: &str,
         event_identifiers: &[String],
     ) -> Written<HashMap<String, EventVote>>;
+
+    /// Save one run's reasoning under `(principal, run_id)`, replacing what
+    /// that run saved before and keeping the history entry it is attached to.
+    ///
+    /// The same call drops this principal's reasoning recorded before
+    /// `unclaimed_before` that no history entry ever claimed. A run whose
+    /// answer never reached the wearer's history has no row to sit beside, so
+    /// the wearer could neither see it nor Forget it.
+    async fn put_assistant_trace(
+        &self,
+        principal: &str,
+        trace: &AssistantTraceRecord,
+        unclaimed_before: SyncTime,
+    ) -> Written<()>;
+
+    /// Attach saved reasoning to the history entries of the same run, only
+    /// where this principal holds both the reasoning and the event. Returns
+    /// how many of `links` now stand.
+    ///
+    /// Idempotent: the Pin re-sends its whole unsynced table on every sync, so
+    /// the same link arrives many times. Reasoning attached to an event is
+    /// erased with it ([`Store::delete_event`]).
+    async fn attach_assistant_traces(
+        &self,
+        principal: &str,
+        links: &[AssistantTraceLink],
+    ) -> Written<usize>;
+
+    /// The reasoning attached to the named events, as the JSON text
+    /// [`Store::put_assistant_trace`] was given. An event with none is absent.
+    async fn assistant_traces(
+        &self,
+        principal: &str,
+        event_identifiers: &[String],
+    ) -> Written<HashMap<String, String>>;
 
     // --- account ----------------------------------------------------------
 
@@ -1651,6 +1710,15 @@ struct MemoryBook {
     pending: Vec<PendingMemoryCreate>,
     /// `event_identifier -> (vote, when)`.
     feedback: BTreeMap<String, (EventVote, SyncTime)>,
+    /// `run_id -> saved reasoning`.
+    traces: BTreeMap<String, MemoryTrace>,
+}
+
+/// One run's saved reasoning, and the history entry that has claimed it.
+struct MemoryTrace {
+    event_identifier: Option<String>,
+    recorded: SyncTime,
+    trace: String,
 }
 
 impl MemoryBook {
@@ -2869,6 +2937,8 @@ impl Store for MemoryStore {
         };
         book.events.remove(at);
         book.feedback.remove(event_identifier);
+        book.traces
+            .retain(|_, trace| trace.event_identifier.as_deref() != Some(event_identifier));
         drop(guard);
         self.persist();
         Ok(true)
@@ -2958,6 +3028,93 @@ impl Store for MemoryStore {
             event_identifiers
                 .iter()
                 .filter_map(|id| book.feedback.get(id).map(|(vote, _)| (id.clone(), *vote)))
+                .collect()
+        }))
+    }
+
+    async fn put_assistant_trace(
+        &self,
+        principal: &str,
+        trace: &AssistantTraceRecord,
+        unclaimed_before: SyncTime,
+    ) -> Written<()> {
+        {
+            let mut guard = self.captures.lock().expect("capture store poisoned");
+            let book = guard.entry(principal.to_owned()).or_default();
+            book.traces.retain(|_, saved| {
+                saved.event_identifier.is_some() || saved.recorded >= unclaimed_before
+            });
+            match book.traces.get_mut(&trace.run_id) {
+                Some(saved) => {
+                    saved.recorded = trace.recorded;
+                    saved.trace.clone_from(&trace.trace);
+                }
+                None => {
+                    book.traces.insert(
+                        trace.run_id.clone(),
+                        MemoryTrace {
+                            event_identifier: None,
+                            recorded: trace.recorded,
+                            trace: trace.trace.clone(),
+                        },
+                    );
+                }
+            }
+        }
+        self.persist();
+        Ok(())
+    }
+
+    async fn attach_assistant_traces(
+        &self,
+        principal: &str,
+        links: &[AssistantTraceLink],
+    ) -> Written<usize> {
+        let mut guard = self.captures.lock().expect("capture store poisoned");
+        let Some(book) = guard.get_mut(principal) else {
+            return Ok(0);
+        };
+        let mut attached = 0;
+        let mut changed = false;
+        for link in links {
+            if !book
+                .events
+                .iter()
+                .any(|event| event.event_identifier == link.event_identifier)
+            {
+                continue;
+            }
+            let Some(saved) = book.traces.get_mut(&link.run_id) else {
+                continue;
+            };
+            attached += 1;
+            if saved.event_identifier.as_deref() != Some(link.event_identifier.as_str()) {
+                saved.event_identifier = Some(link.event_identifier.clone());
+                changed = true;
+            }
+        }
+        drop(guard);
+        if changed {
+            self.persist();
+        }
+        Ok(attached)
+    }
+
+    async fn assistant_traces(
+        &self,
+        principal: &str,
+        event_identifiers: &[String],
+    ) -> Written<HashMap<String, String>> {
+        let guard = self.captures.lock().expect("capture store poisoned");
+        Ok(guard.get(principal).map_or_else(HashMap::new, |book| {
+            book.traces
+                .values()
+                .filter_map(|saved| {
+                    let event = saved.event_identifier.as_ref()?;
+                    event_identifiers
+                        .contains(event)
+                        .then(|| (event.clone(), saved.trace.clone()))
+                })
                 .collect()
         }))
     }
@@ -3467,7 +3624,12 @@ struct CaptureSnapshot {
     /// `(event_identifier, vote, when)`.
     #[serde(default)]
     feedback: Vec<(String, i16, (i64, i32))>,
+    /// `(run_id, event_identifier, recorded, trace)`.
+    #[serde(default)]
+    traces: Vec<TraceSnapshot>,
 }
+
+type TraceSnapshot = (String, Option<String>, (i64, i32), String);
 
 /// A capture, flattened for the snapshot file.
 ///
@@ -3736,6 +3898,18 @@ impl MemoryStore {
                                         (id.clone(), vote.as_i16(), (at.seconds(), at.nanos()))
                                     })
                                     .collect(),
+                                traces: book
+                                    .traces
+                                    .iter()
+                                    .map(|(run_id, saved)| {
+                                        (
+                                            run_id.clone(),
+                                            saved.event_identifier.clone(),
+                                            (saved.recorded.seconds(), saved.recorded.nanos()),
+                                            saved.trace.clone(),
+                                        )
+                                    })
+                                    .collect(),
                                 events: book
                                     .events
                                     .iter()
@@ -3930,6 +4104,16 @@ impl MemoryStore {
                     book.feedback
                         .insert(identifier, (vote, SyncTime::from_parts(s, ns)));
                 }
+            }
+            for (run_id, event_identifier, (s, ns), trace) in snap.traces {
+                book.traces.insert(
+                    run_id,
+                    MemoryTrace {
+                        event_identifier,
+                        recorded: SyncTime::from_parts(s, ns),
+                        trace,
+                    },
+                );
             }
             for e in snap.events {
                 book.events.push(NotableEventRecord {
@@ -4769,6 +4953,206 @@ pub(crate) mod contract {
         );
     }
 
+    /// Saved Ai Mic reasoning belongs to one wearer's history entry, and
+    /// every way it could outlive or escape that entry is closed:
+    ///
+    /// - another account can neither read it, attach it, nor attach to it;
+    /// - reasoning attaches only to an event this principal holds, so Forget
+    ///   can always reach it;
+    /// - a re-sent link changes nothing, and a later save keeps the link;
+    /// - Forget erases it, and a re-ingested event does not bring it back;
+    /// - reasoning no history entry claimed is dropped at the next save, while
+    ///   claimed reasoning stays whatever its age.
+    pub(crate) async fn assistant_traces_follow_their_history_entry(store: &dyn Store) {
+        let principal = fresh_principal("trace");
+        let other = fresh_principal("other");
+        ingest_mixed(store, &principal).await;
+        let at = |seconds: i64| SyncTime::from_parts(seconds, 0);
+        let trace = |run_id: &str, seconds: i64, body: &str| AssistantTraceRecord {
+            run_id: run_id.to_owned(),
+            recorded: at(seconds),
+            trace: body.to_owned(),
+        };
+        let link = |run_id: &str, event_identifier: &str| AssistantTraceLink {
+            run_id: run_id.to_owned(),
+            event_identifier: event_identifier.to_owned(),
+        };
+        let ids = vec!["ask-1".to_owned(), "ask-2".to_owned(), "look-1".to_owned()];
+
+        for (run_id, body) in [("run-1", "one"), ("run-2", "two")] {
+            store
+                .put_assistant_trace(&principal, &trace(run_id, 100, body), at(0))
+                .await
+                .unwrap();
+        }
+        assert!(
+            store
+                .assistant_traces(&principal, &ids)
+                .await
+                .unwrap()
+                .is_empty(),
+            "reasoning no history entry has claimed is on no row"
+        );
+
+        assert_eq!(
+            store
+                .attach_assistant_traces(&other, &[link("run-1", "ask-1")])
+                .await
+                .unwrap(),
+            0,
+            "another account holds neither this run nor this event"
+        );
+        assert_eq!(
+            store
+                .attach_assistant_traces(&principal, &[link("run-1", "never-ingested")])
+                .await
+                .unwrap(),
+            0,
+            "reasoning attaches only to an event the wearer holds"
+        );
+        assert_eq!(
+            store
+                .attach_assistant_traces(&principal, &[link("no-such-run", "ask-1")])
+                .await
+                .unwrap(),
+            0
+        );
+        let both = [link("run-1", "ask-1"), link("run-2", "ask-2")];
+        assert_eq!(
+            store
+                .attach_assistant_traces(&principal, &both)
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            store
+                .attach_assistant_traces(&principal, &both)
+                .await
+                .unwrap(),
+            2,
+            "the Pin re-sends its table on every sync"
+        );
+        assert_eq!(
+            store
+                .attach_assistant_traces(&principal, &[])
+                .await
+                .unwrap(),
+            0
+        );
+        let traces = store.assistant_traces(&principal, &ids).await.unwrap();
+        assert_eq!(traces.len(), 2);
+        assert_eq!(traces.get("ask-1").map(String::as_str), Some("one"));
+        assert_eq!(traces.get("ask-2").map(String::as_str), Some("two"));
+        assert!(
+            store
+                .assistant_traces(&other, &ids)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        // A later save for the same run replaces its text and keeps its entry.
+        store
+            .put_assistant_trace(&principal, &trace("run-1", 200, "one, again"), at(0))
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .assistant_traces(&principal, &ids)
+                .await
+                .unwrap()
+                .get("ask-1")
+                .map(String::as_str),
+            Some("one, again")
+        );
+
+        // Unclaimed reasoning older than the cutoff goes at this wearer's next
+        // save. Claimed reasoning recorded even earlier stays, and so does
+        // another wearer's unclaimed reasoning of the same age.
+        store
+            .put_assistant_trace(&principal, &trace("stale", 50, "stale"), at(0))
+            .await
+            .unwrap();
+        store
+            .put_assistant_trace(&other, &trace("theirs", 50, "theirs"), at(0))
+            .await
+            .unwrap();
+        store
+            .put_assistant_trace(&principal, &trace("fresh", 300, "fresh"), at(250))
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .attach_assistant_traces(&principal, &[link("stale", "look-1")])
+                .await
+                .unwrap(),
+            0,
+            "unclaimed reasoning past the cutoff is gone"
+        );
+        assert_eq!(
+            store
+                .attach_assistant_traces(&principal, &[link("fresh", "look-1")])
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .assistant_traces(&principal, &ids)
+                .await
+                .unwrap()
+                .len(),
+            3,
+            "claimed reasoning is kept whatever its age"
+        );
+        store
+            .ingest_events(
+                &other,
+                &[event("theirs-1", "humane.respond", "hu.ma.ne.ironman", 10)],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .attach_assistant_traces(&other, &[link("theirs", "theirs-1")])
+                .await
+                .unwrap(),
+            1,
+            "one wearer's save never prunes another's reasoning"
+        );
+
+        // Forgetting the event forgets its reasoning, for good.
+        assert!(store.delete_event(&principal, "ask-1").await.unwrap());
+        assert!(
+            !store
+                .assistant_traces(&principal, &ids)
+                .await
+                .unwrap()
+                .contains_key("ask-1")
+        );
+        store
+            .ingest_events(
+                &principal,
+                &[event(
+                    "ask-1",
+                    "humane.respond",
+                    "humane.experience.answers",
+                    100,
+                )],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .attach_assistant_traces(&principal, &[link("run-1", "ask-1")])
+                .await
+                .unwrap(),
+            0,
+            "an event the Pin re-sends after Forget comes back without its reasoning"
+        );
+    }
+
     fn index(identifier: &str, text: &str) -> EventSearchIndex {
         EventSearchIndex {
             event_identifier: identifier.to_owned(),
@@ -5045,6 +5429,35 @@ pub(crate) mod contract {
                     .await
                     .unwrap()
             );
+            for (run_id, claimed) in [("run-claimed", true), ("run-unclaimed", false)] {
+                store
+                    .put_assistant_trace(
+                        principal,
+                        &AssistantTraceRecord {
+                            run_id: run_id.to_owned(),
+                            recorded: SyncTime::from_parts(10, 0),
+                            trace: "reasoning".to_owned(),
+                        },
+                        SyncTime::from_parts(0, 0),
+                    )
+                    .await
+                    .unwrap();
+                if claimed {
+                    assert_eq!(
+                        store
+                            .attach_assistant_traces(
+                                principal,
+                                &[AssistantTraceLink {
+                                    run_id: run_id.to_owned(),
+                                    event_identifier: "ask-1".to_owned(),
+                                }],
+                            )
+                            .await
+                            .unwrap(),
+                        1
+                    );
+                }
+            }
             store
                 .put_account_blob(principal, AccountBlobKind::PersonalDetails, b"details")
                 .await
@@ -5085,6 +5498,39 @@ pub(crate) mod contract {
                 .unwrap()
                 .is_empty()
         );
+        // The purged account's reasoning is gone, claimed or not: an event
+        // ingested afterwards under the same identifiers finds none to take.
+        store
+            .ingest_events(
+                &gone,
+                &[event("ask-1", "humane.respond", "hu.ma.ne.ironman", 10)],
+            )
+            .await
+            .unwrap();
+        for run_id in ["run-claimed", "run-unclaimed"] {
+            assert_eq!(
+                store
+                    .attach_assistant_traces(
+                        &gone,
+                        &[AssistantTraceLink {
+                            run_id: run_id.to_owned(),
+                            event_identifier: "ask-1".to_owned(),
+                        }],
+                    )
+                    .await
+                    .unwrap(),
+                0,
+                "account deletion leaves no saved reasoning behind"
+            );
+        }
+        assert!(
+            store
+                .assistant_traces(&gone, &asked)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        store.purge_account(&gone).await.expect("purge again");
         assert_eq!(
             store
                 .get_account_blob(&gone, AccountBlobKind::PersonalDetails)
@@ -5113,6 +5559,10 @@ pub(crate) mod contract {
         assert_eq!(store.count_notes(&kept).await.unwrap(), 1);
         assert_eq!(store.count_events(&kept, &everything).await.unwrap(), 1);
         assert_eq!(store.event_feedback(&kept, &asked).await.unwrap().len(), 1);
+        assert_eq!(
+            store.assistant_traces(&kept, &asked).await.unwrap().len(),
+            1
+        );
         assert!(
             store
                 .get_account_blob(&kept, AccountBlobKind::PersonalDetails)
@@ -5238,6 +5688,11 @@ mod contract_tests {
     }
 
     #[tokio::test]
+    async fn assistant_traces_follow_their_history_entry() {
+        contract::assistant_traces_follow_their_history_entry(&fresh()).await;
+    }
+
+    #[tokio::test]
     async fn a_resent_sealed_event_keeps_its_search_index() {
         contract::a_resent_sealed_event_keeps_its_search_index(&fresh()).await;
     }
@@ -5328,6 +5783,28 @@ mod contract_tests {
                 .put_event_feedback("wearer", "ev", EventVote::Up)
                 .await
                 .unwrap();
+            store
+                .put_assistant_trace(
+                    "wearer",
+                    &AssistantTraceRecord {
+                        run_id: "run".to_owned(),
+                        recorded: SyncTime::from_parts(7, 0),
+                        trace: "{\"steps\":[]}".to_owned(),
+                    },
+                    SyncTime::from_parts(0, 0),
+                )
+                .await
+                .unwrap();
+            store
+                .attach_assistant_traces(
+                    "wearer",
+                    &[AssistantTraceLink {
+                        run_id: "run".to_owned(),
+                        event_identifier: "ev".to_owned(),
+                    }],
+                )
+                .await
+                .unwrap();
             (note, memory)
         };
 
@@ -5364,6 +5841,15 @@ mod contract_tests {
                 .unwrap()
                 .get("ev"),
             Some(&EventVote::Up)
+        );
+        assert_eq!(
+            restored
+                .assistant_traces("wearer", &["ev".to_owned()])
+                .await
+                .unwrap()
+                .get("ev")
+                .map(String::as_str),
+            Some("{\"steps\":[]}")
         );
 
         // A snapshot from before these fields existed still loads, with the

@@ -471,7 +471,7 @@ pub(super) async fn demo_trace(
         )
     })?;
     let mut response = trace_turn(
-        |request| demo.assistant.understand(request),
+        |request| demo.assistant.run_understand(request),
         &headers,
         payload,
     )
@@ -681,6 +681,14 @@ pub(super) async fn demo_trace_stream(
             text.clone(),
         )
     });
+    // And so is how the assistant reached it, when the wearer keeps reasoning
+    // (`assistant::trace`).
+    let mut reasoning = state.store.clone().map(|store| {
+        crate::assistant::trace::Recorder::for_center_chat(
+            store,
+            principal.expose_for_authorization().to_owned(),
+        )
+    });
     let started = std::time::Instant::now();
     // INFERRED Luma Center extension: an explicit one-off translates on Cosmos,
     // rather than returning a stock device action that a browser cannot execute.
@@ -743,7 +751,7 @@ pub(super) async fn demo_trace_stream(
         }
         request.extensions_mut().insert(principal);
         demo.assistant
-            .understand(request)
+            .run_understand(request)
             .await
             .map_err(|_| demo_error(StatusCode::BAD_GATEWAY, "The assistant could not answer."))?
             .into_inner()
@@ -767,13 +775,18 @@ pub(super) async fn demo_trace_stream(
             let Some(Body::Turn(turn)) = message.body else { continue };
 
             let elapsed_ms = started.elapsed().as_millis() as u64;
+            let answered = reasoning.as_mut().and_then(|reasoning| reasoning.note(&turn));
             let step = match turn.content {
                 Some(Content::Action(action)) if action.action == RESPOND_ACTION => {
                     let spoken = spoken_answer(&action.input);
                     // Before the answer is yielded, so a wearer who closes the
                     // chat on reading it still has the turn in My Data.
-                    if let Some((store, account, asked)) = unrecorded.take() {
-                        record_center_chat_turn(&store, &account, &asked, &spoken).await;
+                    if let Some((store, account, asked)) = unrecorded.take()
+                        && let Some(entry) =
+                            record_center_chat_turn(&store, &account, &asked, &spoken).await
+                        && let Some(answered) = answered
+                    {
+                        answered.save_for_entry(&entry).await;
                     }
                     Some(DemoTraceStep {
                         kind: "answer",
@@ -852,16 +865,17 @@ pub(crate) const CENTER_CHAT_ORIGINATOR: &str = "luma.center";
 /// response, lowercased) so "what did I ask" finds it.
 ///
 /// Best-effort: the wearer already has the answer, so a failed write is logged
-/// and never turns into a failed turn.
+/// and never turns into a failed turn. Returns the identifier of the event it
+/// recorded.
 async fn record_center_chat_turn(
     store: &crate::store::SharedStore,
     account: &str,
     request: &str,
     response: &str,
-) {
+) -> Option<String> {
     let (request, response) = (request.trim(), response.trim());
     if request.is_empty() || response.is_empty() {
-        return;
+        return None;
     }
     let text = |value: &str| prost_types::Value {
         kind: Some(prost_types::value::Kind::StringValue(value.to_owned())),
@@ -886,9 +900,12 @@ async fn record_center_chat_turn(
         ingested: now,
         indexed_text: Some(format!("{request} {response}").to_lowercase()),
     };
+    let identifier = event.event_identifier.clone();
     if store.ingest_events(account, &[event]).await.is_err() {
         tracing::warn!("a Center assistant turn could not be recorded in the wearer's history");
+        return None;
     }
+    Some(identifier)
 }
 
 /// `"device"` for a Pin-executed action, `"server"` for a cloud-side tool.

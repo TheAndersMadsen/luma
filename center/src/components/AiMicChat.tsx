@@ -3,6 +3,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import styles from "@/app/talk/talk.module.css";
+import type { AssistantTraceStep } from "@/lib/contracts/events";
+import { AssistantTraceSteps, formatStepTime, stepLabel } from "./AssistantTrace";
 import { StatusChip } from "./Status";
 
 /**
@@ -16,20 +18,7 @@ import { StatusChip } from "./Status";
  * typing when it is not.
  */
 
-type StepKind = "action" | "observation" | "answer";
-type TraceStep = {
-  kind: StepKind;
-  name: string;
-  source: "device" | "server";
-  /** The model's rationale for an action/answer step, when it supplied one. */
-  thought: string;
-  /** Action arguments (JSON) for an action step. Empty otherwise. */
-  input: string;
-  /** Observation text, or the spoken answer. */
-  text: string;
-  /** Milliseconds from the start of the turn to when this step was streamed. */
-  elapsed_ms: number;
-};
+type TraceStep = AssistantTraceStep;
 type Turn = {
   id: string;
   role: "you" | "cosmos";
@@ -155,81 +144,6 @@ const STARTER_PROMPTS = [
   "What’s in the news today?",
   "Help me draft a note",
 ] as const;
-
-const STEP_LABELS: Record<string, string> = {
-  web_search: "Searching the web",
-  ask_online: "Researching online",
-  recall_memory: "Checking your notes",
-  remember: "Saving note",
-  weather: "Checking weather",
-  weather_forecast: "Checking forecast",
-  places: "Checking Maps",
-  directions: "Checking route",
-  ask_os3: "Asking OS3",
-  ask_muse: "Asking Muse",
-  wolfram: "Computing with Wolfram",
-  nutrition: "Checking nutrition",
-  music_discover: "Finding music",
-};
-
-function stepLabel(name: string): string {
-  const mapped = STEP_LABELS[name];
-  if (mapped) return mapped;
-  return name.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
-}
-
-function formatStepTime(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "";
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
-}
-
-function truncate(text: string, max: number): string {
-  const trimmed = (text ?? "").trim();
-  if (trimmed.length <= max) return trimmed;
-  return `${trimmed.slice(0, max - 1)}…`;
-}
-
-/**
- * Renders the assistant's trace as an ordered list: each action (its label, the
- * model's reasoning, and the arguments it called with), each observation that
- * came back, and the final answer step's reasoning. Cosmos streams all of this
- * on `/assistant/stream`; the Pin never sees it, but the owner can here.
- */
-function TimelineItems({ steps, pendingLast = false }: { steps: TraceStep[]; pendingLast?: boolean }) {
-  return (
-    <>
-      {steps.map((step, index) => {
-        if (step.kind === "observation") {
-          const observed = truncate(step.text, 220);
-          return (
-            <li key={`o${index}`} className={styles.obsRow}>
-              <span className={styles.obs}>→ {observed || "done"}</span>
-            </li>
-          );
-        }
-        const isAnswer = step.kind === "answer";
-        const pending = pendingLast && index === steps.length - 1 && step.kind === "action";
-        const thought = truncate(step.thought, 400);
-        const input = (step.input ?? "").trim();
-        return (
-          <li key={`a${index}`} className={pending ? styles.stepPending : undefined}>
-            <span className={styles.stepLine}>
-              <span className={styles.stepName}>{isAnswer ? "Answer" : stepLabel(step.name)}</span>
-              {step.source === "device" ? <span className={styles.stepBadge}>Pin</span> : null}
-              {step.elapsed_ms > 0 ? <span className={styles.obs}> · {formatStepTime(step.elapsed_ms)}</span> : null}
-            </span>
-            {thought ? <p className={styles.stepThought}>{thought}</p> : null}
-            {input && input !== "{}" ? (
-              <code className={styles.stepInput} title={input}>
-                {truncate(input, 160)}
-              </code>
-            ) : null}
-          </li>
-        );
-      })}
-    </>
-  );
-}
 
 export function AiMicChat({
   autoListen = false,
@@ -522,6 +436,7 @@ export function AiMicChat({
           void queryClient.invalidateQueries({ queryKey: ["memories-dashboard"] });
           void queryClient.invalidateQueries({ queryKey: ["notes"] });
           void queryClient.invalidateQueries({ queryKey: ["mydata-overview"] });
+          void queryClient.invalidateQueries({ queryKey: ["mydata", "AI_MIC"] });
         }
         if (voice && status?.speech && reply.trim()) {
           await cueSpoken;
@@ -645,9 +560,7 @@ export function AiMicChat({
                       ) : null}
                     </div>
                     {timeline.length > 0 ? (
-                      <ol className={styles.timeline}>
-                        <TimelineItems steps={timeline} pendingLast={lastIsPendingAction} />
-                      </ol>
+                      <AssistantTraceSteps steps={timeline} pendingLast={lastIsPendingAction} />
                     ) : null}
                   </div>
                 ) : null}
@@ -662,9 +575,7 @@ export function AiMicChat({
                          reasoning and tool calls show on arrival, collapsible. */
                       <details className={styles.trace} open>
                         <summary>{summaryLabel}</summary>
-                        <ol>
-                          <TimelineItems steps={t.steps} />
-                        </ol>
+                        <AssistantTraceSteps steps={t.steps} />
                       </details>
                     ) : null}
                     <div className={styles.turnActions}>

@@ -409,10 +409,13 @@ fn kids_to_look_up(records: &[crate::store::NotableEventRecord]) -> Vec<&str> {
 /// can wait out the pool's acquire timeout. The first lookup the directory
 /// cannot answer therefore ends the lookups for the batch, and the rest of its
 /// events are stored sealed like that one, for the first web read to backfill.
+///
+/// Returns the run each Ai Mic entry it could read names
+/// (`RespondNotableEvent.RUN_ID`), for [`claim_reasoning`].
 async fn index_batch(
     keys: &crate::keydirectory::SharedKeyDirectory,
     records: &mut [crate::store::NotableEventRecord],
-) {
+) -> Vec<crate::store::AssistantTraceLink> {
     let mut found = std::collections::HashMap::new();
     for kid in kids_to_look_up(records) {
         match lookup_key(keys, kid).await {
@@ -430,8 +433,13 @@ async fn index_batch(
             }
         }
     }
+    let mut runs = Vec::new();
     for record in records.iter_mut() {
-        let text = match kid_to_open(record).map(|kid| (kid, found.get(kid))) {
+        // An entry sent in the clear names its run there.
+        if let Some(data) = &record.event_data {
+            runs.extend(crate::assistant::trace::entry_run(record, data));
+        }
+        let opened = match kid_to_open(record).map(|kid| (kid, found.get(kid))) {
             // Nothing to open, or the directory went down before this key id.
             None | Some((_, None)) => continue,
             Some((_, Some(Err(what)))) => {
@@ -441,11 +449,43 @@ async fn index_batch(
             Some((kid, Some(Ok(key)))) => record
                 .encrypted_event_data
                 .as_ref()
-                .and_then(|sealed| open_with_key(keys, &record.event_identifier, key, kid, sealed))
-                .and_then(|data| event_search_text(&record.event_type, Some(&data)))
-                .map(|text| text.to_lowercase()),
+                .and_then(|sealed| open_with_key(keys, &record.event_identifier, key, kid, sealed)),
         };
-        record.indexed_text = text;
+        if let Some(data) = &opened {
+            runs.extend(crate::assistant::trace::entry_run(record, data));
+        }
+        record.indexed_text = opened
+            .and_then(|data| event_search_text(&record.event_type, Some(&data)))
+            .map(|text| text.to_lowercase());
+    }
+    runs
+}
+
+/// Attach the reasoning Cosmos saved for these runs to the Ai Mic entries that
+/// name them (`assistant::trace`).
+///
+/// Best effort, after the events are stored: an entry is the wearer's history
+/// and its reasoning is an aside, so a failure here is logged and never
+/// refuses a batch or a page. A run named twice keeps its last entry, the
+/// answer that ended it.
+pub(crate) async fn claim_reasoning(
+    store: &crate::store::SharedStore,
+    owner: &str,
+    runs: Vec<crate::store::AssistantTraceLink>,
+) {
+    let mut links: Vec<crate::store::AssistantTraceLink> = Vec::with_capacity(runs.len());
+    for run in runs.into_iter().rev() {
+        if !links.iter().any(|link| link.run_id == run.run_id) {
+            links.push(run);
+        }
+    }
+    if !links.is_empty()
+        && let Err(error) = store.attach_assistant_traces(owner, &links).await
+    {
+        tracing::warn!(
+            ?error,
+            "saved Ai Mic reasoning could not be attached to its entries"
+        );
     }
 }
 
@@ -567,7 +607,7 @@ fn require_events(batch: &pb::IngestBatchRequest) -> Result<(), Status> {
 /// Every event in it is stored, opened or not (store and ack). The only
 /// failures the device sees are an empty batch and a store that could not
 /// commit, both of which keep its rows unsynced for the next sync.
-async fn store_batch(
+pub(crate) async fn store_batch(
     store: &crate::store::SharedStore,
     keys: &crate::keydirectory::SharedKeyDirectory,
     owner: &str,
@@ -583,8 +623,9 @@ async fn store_batch(
             record.encrypted_location = None;
         }
     }
-    index_batch(keys, &mut records).await;
+    let runs = index_batch(keys, &mut records).await;
     let stored = store.ingest_events(owner, &records).await?;
+    claim_reasoning(store, owner, runs).await;
     Ok(pb::IngestBatchResponse {
         event_identifier: stored.into_iter().map(|value| pb::Uuid { value }).collect(),
     })
@@ -938,6 +979,114 @@ mod tests {
         assert_eq!(
             after[0].indexed_text.as_deref(),
             Some("where did i park level 2.")
+        );
+    }
+
+    /// A stock Pin seals its entries, so the run an Ai Mic entry names can be
+    /// read only once Cosmos holds its key: at ingest when the key is already
+    /// escrowed, at the first verified web read otherwise. Either way the
+    /// reasoning saved for that run ends up on the entry, and on no other.
+    #[tokio::test]
+    async fn a_sealed_entry_takes_its_runs_reasoning_once_it_can_be_read() {
+        use crate::web_api::test_support::{bearer_header, internet_facing, send, test_verifier};
+        const WEARER: &str = "U:alice";
+        let keys = std::sync::Arc::new(crate::keydirectory::KeyDirectory::in_memory());
+        let store: crate::store::SharedStore = std::sync::Arc::new(MemoryStore::default());
+        let entry = |id: &str, run: &str, kid: &str, key: &[u8; cosmos_crypto::AES_KEY_LEN]| {
+            let data = strings(&[
+                ("request", "where did I park"),
+                ("response", "Level 2."),
+                ("run_id", run),
+            ]);
+            pb::IngestBatchRequest {
+                events: vec![sealed_event(
+                    id,
+                    "humane.respond",
+                    stock_sealed(kid, key, &data),
+                )],
+            }
+        };
+        let saved = r#"{"steps":[{"kind":"answer","name":"Respond","source":"server","thought":"","input":"","text":"Level 2.","elapsed_ms":900}],"total_ms":900}"#;
+        for run in ["run-early", "run-late", "run-unanswered"] {
+            store
+                .put_assistant_trace(
+                    WEARER,
+                    &crate::store::AssistantTraceRecord {
+                        run_id: run.to_owned(),
+                        recorded: crate::store::SyncTime::now(),
+                        trace: saved.to_owned(),
+                    },
+                    crate::store::SyncTime::from_parts(0, 0),
+                )
+                .await
+                .unwrap();
+        }
+        let attached = |ids: &[&str]| {
+            let store = store.clone();
+            let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+            async move {
+                let mut held: Vec<String> = store
+                    .assistant_traces(WEARER, &ids)
+                    .await
+                    .unwrap()
+                    .into_keys()
+                    .collect();
+                held.sort();
+                held
+            }
+        };
+
+        // Its key is already escrowed: the upload itself attaches it.
+        let early = [0x41; cosmos_crypto::AES_KEY_LEN];
+        keys.put("early-kid", early).await.unwrap();
+        store_batch(
+            &store,
+            &keys,
+            WEARER,
+            entry("evt-early", "run-early", "early-kid", &early),
+        )
+        .await
+        .unwrap();
+        // Its key is not here yet: stored sealed, its run unread.
+        let late = [0x42; cosmos_crypto::AES_KEY_LEN];
+        store_batch(
+            &store,
+            &keys,
+            WEARER,
+            entry("evt-late", "run-late", "late-kid", &late),
+        )
+        .await
+        .unwrap();
+        assert_eq!(attached(&["evt-early", "evt-late"]).await, ["evt-early"]);
+
+        // The key arrives, and the wearer opens My Data.
+        keys.put("late-kid", late).await.unwrap();
+        let app = crate::web_api::router(crate::web_api::ApiState::for_tests(
+            store.clone(),
+            keys.clone(),
+            crate::web_api::DEMO_PRINCIPAL,
+            internet_facing(),
+            Some(test_verifier()),
+            None,
+        ));
+        let (status, page) = send(
+            &app,
+            axum::http::Method::GET,
+            "/notable-events/mydata?domain=AI_MIC",
+            &[bearer_header("alice")],
+            None,
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let rows = page["content"].as_array().expect("rows");
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row["data"]["eventData"]["response"], "Level 2.");
+            assert_eq!(row["data"]["trace"]["steps"], 1, "{row}");
+        }
+        assert_eq!(
+            attached(&["evt-early", "evt-late"]).await,
+            ["evt-early", "evt-late"]
         );
     }
 

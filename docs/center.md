@@ -152,7 +152,7 @@ sync. Each control does one thing:
 | Save last location | Keeps the latest sealed location your Pin sends with a location-based request. Center shows the place, time, and freshness. This is not live tracking. Requires Location access. |
 | Location access | Lets Luma use automatic Pin location for nearby places, weather, and directions. When off, Luma removes it from assistant context, refuses GPS requests, and leaves it out of new notes, captures, and events. You can still name a city or place. |
 | Location in shared photos | Keeps embedded location in photos shared by link when Location access is also on. When off, Luma removes JPEG metadata from the shared copy. The original stays sealed. |
-| Save diagnostics | Keeps the latest assistant route, transport, outcome, and timing on your server. Center shows it for troubleshooting. Your words, answers, and account identifiers are left out. An interrupted or expired turn may not leave a new result. |
+| Save diagnostics & reasoning | Keeps how the assistant reached each answer (tools, observations, and reasoning steps) beside its entry in **My Data → Ai Mic**, plus the latest content-free route, transport, outcome, and timing summary for troubleshooting. Coordinates and addresses are omitted unless **Location access** and **Save activity location** are both on. Turning this off stops saving new ones; **Forget** deletes saved reasoning with its entry. |
 | Standard data sync | Allows the Pin's durable data keys to sync to Cosmos. Other privacy choices you turn on can allow particular kinds of data on their own. Ephemeral keys needed for communication stay available. |
 
 > [!WARNING]

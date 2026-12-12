@@ -66,7 +66,7 @@
   width: fit-content;
   cursor: pointer;
   padding: 5px 9px;
-  border-radius: 999px;
+  border-radius: var(--luma-radius-pill);
   background: var(--luma-colors-button-background-dark-secondary-base);
   font-size: 12px;
   color: var(--luma-colors-crater-base);
@@ -76,74 +76,13 @@
 }
 .trace summary:hover { color: var(--luma-colors-white); background: var(--luma-colors-button-background-dark-secondary-hover); }
 .trace summary::-webkit-details-marker { display: none; }
-.trace ol { list-style: none; margin: 8px 0 0; padding: 0 0 0 2px; display: flex; flex-direction: column; gap: 6px; }
-.trace li { font-size: 12px; }
-.stepName { font-family: ui-monospace, monospace; color: var(--luma-colors-apollo-base); }
-/* Placement only, the marker itself is <StatusChip variant="tag">. */
-.srcTag { margin-left: 8px; }
+.trace ol { margin-top: 8px; padding-left: 2px; }
 .obs { margin: 4px 0 0; color: var(--luma-colors-crater-base); font-size: 12px; line-height: 1.45; }
 
-.thinking { display: flex; align-items: center; margin: 0; min-height: 32px; }
-
-/* Live trace: what the assistant is doing, as it happens. */
+/* Live trace header: what the assistant is doing, as it happens. */
 .live { display: flex; flex-direction: column; gap: 10px; margin: 2px 0 0; }
 .liveHead { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .liveClock { font-family: ui-monospace, monospace; font-size: 12px; color: var(--luma-colors-crater-base); }
-.timeline { list-style: none; margin: 0; padding: 0 0 0 2px; display: flex; flex-direction: column; gap: 10px; }
-.timeline li { font-size: 12px; }
-
-/* Shared by the live timeline and the collapsed post-turn trace. */
-.stepLine { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-.stepBadge {
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--luma-colors-apollo-base);
-  border: 1px solid var(--luma-colors-button-background-dark-secondary-base);
-  border-radius: 4px;
-  padding: 0 4px;
-}
-.stepThought {
-  margin: 4px 0 0;
-  color: var(--luma-colors-crater-base);
-  font-size: 12px;
-  line-height: 1.45;
-  font-style: italic;
-}
-.stepInput {
-  display: inline-block;
-  box-sizing: border-box;
-  max-width: 100%;
-  margin: 4px 0 0;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--luma-colors-button-background-dark-secondary-base);
-  font-family: ui-monospace, monospace;
-  font-size: 11px;
-  color: var(--luma-colors-crater-base);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.obsRow { margin: 0; }
-.stepPending .stepName::after {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 6px;
-  border-radius: 50%;
-  vertical-align: middle;
-  background: var(--luma-colors-apollo-base);
-  animation: lumaStepPulse 1s ease-in-out infinite;
-}
-@keyframes lumaStepPulse {
-  0%, 100% { opacity: 0.25; }
-  50% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .stepPending .stepName::after { animation: none; opacity: 0.7; }
-}
 
 .turnActions {
   display: flex;

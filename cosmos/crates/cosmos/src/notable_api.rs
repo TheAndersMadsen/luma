@@ -11,6 +11,8 @@
 //! - `GET /notable-events/foodevents`, the food domain, for the Food page.
 //! - `DELETE /notable-events/event/{id}`, the "Forget" control.
 //! - `POST|DELETE /notable-events/event/{id}/feedback`, the Ai Mic up/down vote.
+//! - `GET /notable-events/event/{id}/trace`, how the assistant reached an Ai
+//!   Mic answer (INFERRED Luma extension, `assistant::trace`).
 //! - `GET /capture/memories`, the dashboard aggregate
 //!   `{photos, aiSessions, playTrackEvents, notes, phoneCalls, health}`.
 //! - `GET /ai-bus/search?domain&query`, search, `domain` defaulting to
@@ -35,7 +37,8 @@
 //! read receives every row `sealed: true` with empty `eventData`. A row whose
 //! key Cosmos does not hold is sealed for that row alone. Only a store or key
 //! directory that cannot answer fails a read (503): an empty or sealed answer
-//! is a claim about the wearer's data. Forget, votes and search are web-only.
+//! is a claim about the wearer's data. Forget, votes, saved reasoning and
+//! search are web-only.
 
 use std::collections::HashSet;
 
@@ -52,8 +55,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::types::chrono::{DateTime, Utc};
 
+use crate::assistant::trace::SavedTrace;
 use crate::keydirectory::KeyDirectoryError;
-use crate::services::events::{open_for_web, persist_backfill};
+use crate::services::events::{claim_reasoning, open_for_web, persist_backfill};
 use crate::store::{
     EventFilter, EventSearchIndex, EventVote, NotableEventRecord, StoreError, SyncTime,
 };
@@ -74,6 +78,7 @@ pub(crate) fn router(state: ApiState) -> Router {
             "/notable-events/event/:id/feedback",
             post(put_feedback).delete(delete_feedback),
         )
+        .route("/notable-events/event/:id/trace", get(event_trace))
         .route("/capture/memories", get(memories))
         .route("/ai-bus/search", get(search))
         .with_state(state)
@@ -324,6 +329,18 @@ async fn domain_rows(
         .await?;
     let (opened, backfill) = open_page(state, caller.plane, page.records).await?;
     persist_backfill(&state.store, &caller.account, &backfill).await;
+    // An entry stored before its key arrived names its run only now that this
+    // read has opened it, so its saved reasoning is attached here.
+    let runs = opened
+        .iter()
+        .filter(|event| {
+            backfill
+                .iter()
+                .any(|index| index.event_identifier == event.record.event_identifier)
+        })
+        .filter_map(|event| crate::assistant::trace::entry_run(&event.record, event.data.as_ref()?))
+        .collect();
+    claim_reasoning(&state.store, &caller.account, runs).await;
     Ok((rows(state, caller, domain, opened).await?, page.total))
 }
 
@@ -342,9 +359,23 @@ async fn rows(
                 .map(|event| event.record.event_identifier.clone())
                 .collect();
             let votes = state.store.event_feedback(&caller.account, &ids).await?;
+            // Saved reasoning is the wearer's content: only for a read that
+            // may see the rows themselves.
+            let traces = if caller.plane == RequestPlane::Web {
+                state.store.assistant_traces(&caller.account, &ids).await?
+            } else {
+                Default::default()
+            };
             opened
                 .iter()
-                .map(|event| ai_mic_row(event, votes.get(&event.record.event_identifier)))
+                .map(|event| {
+                    let id = &event.record.event_identifier;
+                    ai_mic_row(
+                        event,
+                        votes.get(id),
+                        traces.get(id).and_then(|stored| SavedTrace::parse(stored)),
+                    )
+                })
                 .collect()
         }
         _ => opened
@@ -413,7 +444,12 @@ fn event_row(domain: Domain, event: &Opened) -> Value {
 /// An Ai Mic row carries the wearer's vote, `null` when they gave none, and
 /// `typedInCenter: true` on a turn typed in Center's chat rather than spoken
 /// to the Pin (INFERRED: humane.center had no chat, so the flag is Luma's).
-fn ai_mic_row(event: &Opened, vote: Option<&EventVote>) -> Value {
+///
+/// A row with saved reasoning (`assistant::trace`, INFERRED) carries its
+/// outline as `trace: {steps, tools, totalMs}`: how many steps the run took,
+/// the tools it used, and how long it ran. The steps themselves are read from
+/// [`event_trace`] when the wearer opens them. A sealed row carries none.
+fn ai_mic_row(event: &Opened, vote: Option<&EventVote>, trace: Option<SavedTrace>) -> Value {
     let mut data = event_data(&event.record, event.data.as_ref().map(struct_json));
     data.insert(
         "vote".to_owned(),
@@ -421,6 +457,16 @@ fn ai_mic_row(event: &Opened, vote: Option<&EventVote>) -> Value {
     );
     if event.record.originator_identifier == crate::http::CENTER_CHAT_ORIGINATOR {
         data.insert("typedInCenter".to_owned(), Value::Bool(true));
+    }
+    if let Some(trace) = trace.filter(|_| event.data.is_some()) {
+        data.insert(
+            "trace".to_owned(),
+            json!({
+                "steps": trace.steps.len(),
+                "tools": trace.tools(),
+                "totalMs": trace.total_ms,
+            }),
+        );
     }
     envelope(&event.record, data)
 }
@@ -1124,6 +1170,37 @@ async fn delete_feedback(
     {
         Ok(deleted) => Json(DeletedDto { deleted }).into_response(),
         Err(_) => delete_failed(),
+    }
+}
+
+/// `GET /notable-events/event/{id}/trace`, how the assistant reached one Ai
+/// Mic answer: `{steps, total_ms}`, each step `{kind, name, source, thought,
+/// input, text, elapsed_ms}`, the shape Center's live chat already renders
+/// from `/assistant/stream`. Web-only (INFERRED Luma extension,
+/// `assistant::trace`): saved while the wearer's `traces` privacy setting is
+/// on, and erased with the event.
+///
+/// `404` when this wearer has no such event or it has no saved reasoning,
+/// never an answer about another account.
+async fn event_trace(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let caller = match state.web_account_for(&headers) {
+        Ok(caller) => caller,
+        Err(status) => return status.into_response(),
+    };
+    match state
+        .store
+        .assistant_traces(&caller.account, std::slice::from_ref(&id))
+        .await
+    {
+        Ok(traces) => match traces.get(&id).and_then(|stored| SavedTrace::parse(stored)) {
+            Some(trace) => Json(trace).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        },
+        Err(_) => unavailable(),
     }
 }
 

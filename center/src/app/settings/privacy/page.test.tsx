@@ -26,7 +26,7 @@ it("explains Pin privacy choices without promising unsupported protection and ke
   }
   expect(screen.getByText("Include your location with new activity recorded on your Pin.")).toBeInTheDocument();
   expect(screen.queryByText("Not available yet", { selector: "summary" })).not.toBeInTheDocument();
-  for (const name of ["Save last location", "Location access", "Location in shared photos", "Save diagnostics", "Standard data sync"]) {
+  for (const name of ["Save last location", "Location access", "Location in shared photos", "Save diagnostics & reasoning", "Standard data sync"]) {
     expect(screen.getByRole("switch", { name })).toBeEnabled();
   }
   expect(screen.getByText(/Previously synced data may become unreadable/u)).toBeInTheDocument();

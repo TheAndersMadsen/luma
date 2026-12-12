@@ -64,8 +64,18 @@ weather requests get a short explanation before any GPS or provider call. Named
 places still work. If the privacy state cannot be read, the request fails
 closed. New accounts use stock defaults.
 
-Opt-in diagnostics save only the latest content-free outcome, within the same
-turn deadline. No background work continues in order to save them.
+Opt-in diagnostics (**Save diagnostics & reasoning**, the stock `traces`
+preference) save two things on your server within the same turn deadline, with
+no background work after the turn ends:
+
+- The latest content-free outcome and timing summary for troubleshooting in
+  **Settings → Privacy & data**.
+- The bounded step-by-step reasoning and tool trace for each Ai Mic answer
+  (from both Pin transports and Center chat), linked to its entry in
+  **My Data → Ai Mic**. Coordinates and reverse-geocoded addresses are left out
+  unless **Location access** and **Save activity location** are both on.
+  **Forget** removes the saved reasoning with its entry, account deletion wipes
+  it, and any unclaimed trace expires after the Pin's 14-day event window.
 
 ## Camera
 

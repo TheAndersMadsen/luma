@@ -1,0 +1,158 @@
+/* Shared timeline for live Ai Mic chat and saved My Data Ai Mic reasoning. */
+
+.trace {
+  margin: 6px 0 0;
+}
+
+.trace summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  cursor: pointer;
+  padding: 5px 10px;
+  border-radius: var(--luma-radius-pill);
+  background: var(--luma-colors-button-background-dark-secondary-base);
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--luma-colors-crater-base);
+  list-style: none;
+  transition:
+    color var(--transition-duration) ease-out,
+    background-color var(--transition-duration) ease-out;
+}
+
+.trace summary:hover {
+  color: var(--luma-colors-white);
+  background: var(--luma-colors-button-background-dark-secondary-hover);
+}
+
+.trace summary::-webkit-details-marker {
+  display: none;
+}
+
+.chevron {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1;
+  transition: transform var(--transition-duration) ease-out;
+}
+
+.trace[open] .chevron {
+  transform: rotate(90deg);
+}
+
+.body {
+  margin: 10px 0 0;
+  padding: 2px 0 2px 12px;
+  border-left: 1px solid var(--luma-divider);
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timeline li {
+  font-size: 12px;
+}
+
+.stepLine {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stepName {
+  font-family: ui-monospace, monospace;
+  color: var(--luma-colors-apollo-base);
+}
+
+.stepBadge {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--luma-colors-apollo-base);
+  border: 1px solid var(--luma-colors-button-background-dark-secondary-base);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.stepThought {
+  margin: 4px 0 0;
+  color: var(--luma-colors-crater-base);
+  font-size: 12px;
+  line-height: 1.45;
+  font-style: italic;
+}
+
+.stepInput {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 4px 0 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--luma-colors-button-background-dark-secondary-base);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--luma-colors-crater-base);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obs {
+  margin: 0;
+  color: var(--luma-colors-crater-base);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.obsRow {
+  margin: 0;
+}
+
+.note {
+  margin: 0;
+  color: var(--luma-colors-crater-base);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.stepPending .stepName::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--luma-colors-apollo-base);
+  animation: lumaStepPulse 1s ease-in-out infinite;
+}
+
+@keyframes lumaStepPulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+  .stepPending .stepName::after {
+    animation: none;
+    opacity: 0.7;
+  }
+}

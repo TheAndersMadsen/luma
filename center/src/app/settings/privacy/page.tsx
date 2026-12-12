@@ -76,8 +76,9 @@ const PRIVACY_CHOICES: Record<string, { label: string; description: string }> = 
     description: "Include embedded location information in photos you share.",
   },
   traces: {
-    label: "Save diagnostics",
-    description: "Keep the latest assistant outcome and timing for troubleshooting. Your words and answers aren’t included.",
+    label: "Save diagnostics & reasoning",
+    description:
+      "Keep how the assistant reached each answer in My Data, plus the latest timing diagnostic for troubleshooting. Turning this off stops saving new ones; Forget removes them with their entry.",
   },
   v1p0_defaults: {
     label: "Standard data sync",

@@ -460,7 +460,7 @@ impl Engine {
         &self,
         messages: &[ChatMessage],
         deadline: std::time::Instant,
-    ) -> Option<String> {
+    ) -> Option<(String, String)> {
         let budget = deadline
             .saturating_duration_since(std::time::Instant::now())
             .checked_sub(TERMINAL_RESERVE)?
@@ -474,11 +474,13 @@ impl Engine {
             .await
             .ok()?
             .ok()?;
-        resp.content
+        let spoken = resp
+            .content
             .as_deref()
             .map(str::trim)
             .filter(|answer| !answer.is_empty())
-            .map(str::to_owned)
+            .map(str::to_owned)?;
+        Some((spoken, resp.thought))
     }
 
     /// This engine's model bound to one caller's account verdict, so a shared
@@ -866,11 +868,11 @@ impl Engine {
                     } else {
                         if super::llm::current_request_has_tool_result(&messages) {
                             run.note_model_step();
-                            if let Some(spoken) =
+                            if let Some((spoken, thought)) =
                                 self.compose_final_answer(&messages, run_deadline).await
                             {
                                 let id = new_id();
-                                finish(&tx, respond(&spoken, parent, id)).await;
+                                finish(&tx, respond_because(&spoken, &thought, parent, id)).await;
                                 run.finish_recorded("answered", &self.tools).await;
                                 return;
                             }
@@ -914,11 +916,11 @@ impl Engine {
                     } else {
                         if super::llm::current_request_has_tool_result(&messages) {
                             run.note_model_step();
-                            if let Some(spoken) =
+                            if let Some((spoken, thought)) =
                                 self.compose_final_answer(&messages, run_deadline).await
                             {
                                 let id = new_id();
-                                finish(&tx, respond(&spoken, parent, id)).await;
+                                finish(&tx, respond_because(&spoken, &thought, parent, id)).await;
                                 run.finish_recorded("answered", &self.tools).await;
                                 return;
                             }
@@ -1223,11 +1225,11 @@ impl Engine {
                     // `messages`. Answer from those before falling back to the
                     // device's timeout string.
                     let id = new_id();
-                    let spoken = self
+                    let (spoken, thought) = self
                         .compose_final_answer(&messages, run_deadline)
                         .await
-                        .unwrap_or_else(|| ERROR_TIMEOUT.to_owned());
-                    finish(&tx, respond(&spoken, parent, id)).await;
+                        .unwrap_or_else(|| (ERROR_TIMEOUT.to_owned(), String::new()));
+                    finish(&tx, respond_because(&spoken, &thought, parent, id)).await;
                     run.finish_recorded(
                         if spoken == ERROR_TIMEOUT {
                             "deadline"
@@ -1564,7 +1566,7 @@ impl Engine {
                 // `respond_input_from_arguments` already applies this rule on the
                 // tool-call path. This is the same rule on the plain-content path.
                 let id = new_id();
-                finish(&tx, respond(answer, parent, id)).await;
+                finish(&tx, respond_because(answer, &resp.thought, parent, id)).await;
                 run.finish_recorded("answered", &self.tools).await;
                 return;
             } else {
@@ -1708,7 +1710,7 @@ fn newest_user_request(
 }
 
 /// Whether a replayed turn closes its run: the terminal `Respond` or an `End`.
-fn ends_its_run(turn: &pb::SynapseChatTurn) -> bool {
+pub(super) fn ends_its_run(turn: &pb::SynapseChatTurn) -> bool {
     match turn.content.as_ref() {
         Some(pb::synapse_chat_turn::Content::Action(action)) => {
             action.action == catalog::RESPOND_ACTION
@@ -2468,10 +2470,22 @@ fn terminal_device_action(
 /// so a real pin's `JsonResolver` resolves it. The top-level `response` mirrors
 /// the spoken text.
 fn respond(answer: &str, parent: String, id: String) -> pb::SynapseUnderstandingResponse {
+    respond_because(answer, "", parent, id)
+}
+
+/// [`respond`], carrying the model's stated reason for the answer on the wire
+/// turn (`SynapseActionContent.thought`), matching what happens when the model
+/// calls `Respond` itself. The Pin speaks only `input`, never `thought`.
+fn respond_because(
+    answer: &str,
+    thought: &str,
+    parent: String,
+    id: String,
+) -> pb::SynapseUnderstandingResponse {
     let mut msg = terminal_device_action(
         catalog::RESPOND_ACTION,
         &catalog::respond_input(answer),
-        "",
+        thought,
         parent,
         id,
     );

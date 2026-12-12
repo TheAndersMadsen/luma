@@ -207,25 +207,19 @@ enum Awaited {
 }
 
 impl BidiSession {
-    /// Drive a real gRPC bidi stream. Returns the response stream to hand back to
-    /// tonic. The session runs on its own task and half-closes by dropping the
+    /// Drive a bidi stream. Returns the response stream to hand back to tonic.
+    /// The session runs on its own task and half-closes by dropping the
     /// sender.
+    ///
     /// `entitlement` and `tools` are the same per-request state the other two
     /// transports resolve (`AiBusMain::entitlement_for` / `AiBusMain::tool_context`)
     /// and are required, not defaulted: a caller that could omit them would
     /// silently reopen the ungated path this transport used to have.
-    pub fn spawn(
-        model: Arc<dyn ChatModel>,
-        entitlement: Entitlement,
-        tools: catalog::ToolContext,
-        inbound: tonic::Streaming<pb::StreamingUnderstandRequest>,
-    ) -> ReceiverStream<Result<pb::StreamingUnderstandResponse, Status>> {
-        Self::spawn_with(model, entitlement, tools, inbound)
-    }
-
-    /// Transport-agnostic entry point: `spawn` is the thin `tonic::Streaming`
-    /// wrapper over this, which lets the session machine be driven by any request
-    /// stream (and therefore tested without standing up a gRPC connection).
+    ///
+    /// Any request stream drives the session machine: the gRPC handler passes
+    /// the Pin's `tonic::Streaming` through its recorder
+    /// (`assistant::trace::SessionRecorder::inbound`), and tests pass their own
+    /// without standing up a gRPC connection.
     pub fn spawn_with<S>(
         model: Arc<dyn ChatModel>,
         entitlement: Entitlement,
@@ -820,7 +814,13 @@ impl BidiSession {
                                                 .map(str::trim)
                                                 .filter(|answer| !answer.is_empty())
                                             {
-                                                let flow = self.finish(parent, answer).await;
+                                                let flow = self
+                                                    .finish_because(
+                                                        parent,
+                                                        answer,
+                                                        &recovered.thought,
+                                                    )
+                                                    .await;
                                                 run.finish_recorded("answered", &self.tools).await;
                                                 return flow;
                                             }
@@ -855,7 +855,12 @@ impl BidiSession {
                     .map(str::trim)
                     .filter(|answer| !answer.is_empty())
                     .unwrap_or(NO_ANSWER);
-                let flow = self.finish(parent, answer).await;
+                let thought = if answer == NO_ANSWER {
+                    ""
+                } else {
+                    &resp.thought
+                };
+                let flow = self.finish_because(parent, answer, thought).await;
                 run.finish_recorded(
                     if answer == NO_ANSWER {
                         "no_answer"
@@ -1478,7 +1483,9 @@ impl BidiSession {
                         .map(str::trim)
                         .filter(|answer| !answer.is_empty())
                     {
-                        let flow = self.finish(parent, answer).await;
+                        let flow = self
+                            .finish_because(parent, answer, &recovered.thought)
+                            .await;
                         run.finish_recorded("answered", &self.tools).await;
                         return flow;
                     }
@@ -1553,11 +1560,18 @@ impl BidiSession {
     /// Emit the run's terminal `Respond`, the one event of the run the device
     /// dispatches and narrates via local TTS.
     async fn finish(&mut self, parent: String, answer: &str) -> Flow {
+        self.finish_because(parent, answer, "").await
+    }
+
+    /// [`Self::finish`], carrying the model's stated reason for the answer on
+    /// the wire turn (`SynapseActionContent.thought`). The Pin speaks only
+    /// `input`, never `thought`.
+    async fn finish_because(&mut self, parent: String, answer: &str, thought: &str) -> Flow {
         let id = self.next_id();
         let turn = device_action_turn(
             catalog::RESPOND_ACTION,
             &catalog::respond_input(answer),
-            "",
+            thought,
             parent,
             id,
         );

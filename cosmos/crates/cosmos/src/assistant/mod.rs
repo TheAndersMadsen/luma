@@ -17,6 +17,7 @@ pub mod policy;
 pub mod prompts;
 pub mod runtime;
 pub mod toolsets;
+pub mod trace;
 pub mod turn;
 pub mod vision;
 
