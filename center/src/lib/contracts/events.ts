@@ -57,6 +57,10 @@ export type AssistantTraceStep = z.infer<typeof assistantTraceStepSchema>;
 export const assistantTraceSchema = z.object({
   steps: z.array(assistantTraceStepSchema),
   total_ms: countSchema,
+  provider: z.optional(z.string()),
+  model: z.optional(z.string()),
+  effort: z.optional(z.string()),
+  transport: z.optional(z.string()),
 });
 export type AssistantTrace = z.infer<typeof assistantTraceSchema>;
 /**

@@ -681,6 +681,9 @@ pub(super) async fn demo_trace_stream(
             text.clone(),
         )
     });
+    let provenance = demo.assistant.model_provenance();
+    let run_meta =
+        crate::assistant::trace::TraceRunMeta::from_provenance(&provenance, "center_chat");
     // And so is how the assistant reached it, when the wearer keeps reasoning
     // (`assistant::trace`).
     let mut reasoning = state.store.clone().map(|store| {
@@ -688,6 +691,7 @@ pub(super) async fn demo_trace_stream(
             store,
             principal.expose_for_authorization().to_owned(),
         )
+        .with_meta(run_meta.clone())
     });
     let started = std::time::Instant::now();
     // INFERRED Luma Center extension: an explicit one-off translates on Cosmos,
@@ -765,6 +769,9 @@ pub(super) async fn demo_trace_stream(
             serde_json::json!({
                 "budget_ms": RUN_BUDGET_MS.saturating_sub(started.elapsed().as_millis() as u64),
                 "device_deadline_ms": DEVICE_DEADLINE_MS.saturating_sub(started.elapsed().as_millis() as u64),
+                "provider": run_meta.provider,
+                "model": run_meta.model,
+                "effort": run_meta.effort,
             })
             .to_string(),
         ));
