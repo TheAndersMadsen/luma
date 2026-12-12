@@ -319,23 +319,23 @@ test("release inputs pin the signed Pin archive and harden every image build", (
     path.join(root, "platform/distribution/pin-release-coordinates.json"),
     "utf8",
   ));
-  // Exact coordinates of the signed Pin bundle published with Luma 0.3.74.
+  // Exact coordinates of the signed Pin bundle published with Luma 0.3.81.
   // Future server releases must preserve this verified bundle until another
   // complete signed Pin release replaces it.
   assert.deepEqual(pinCoordinates, {
     "schemaVersion": 3,
-    "version": "2026-12-11.2",
-    "versionCode": 202612112,
+    "version": "2026-12-13.1",
+    "versionCode": 202612131,
     "signedReleaseSource": {
       "repository": "TheAndersMadsen/luma",
-      "tag": "v0.3.74",
-      "archive": "luma-pin-2026-12-11.2.tar.gz",
-      "size": 19707765,
-      "sha256": "b32691ea3fc1b2568006e194377cbf6c045182f1d1ed93fa21a9ba132b2c2c10",
-      "releaseId": "351830a4c4ed92ee99aef913c6b421bdbe05c7f89b2a2f8178240015b5560ae4",
+      "tag": "v0.3.81",
+      "archive": "luma-pin-2026-12-13.1.tar.gz",
+      "size": 19740227,
+      "sha256": "fafd35994d64ae8c6c5fbb69c840b22c7f5ec21429c23ba335f1c371103ef7f6",
+      "releaseId": "69acd905fabdbf7599e5e2198da6cb5c12c703e0652d26c7c3819b57a8371353",
       "signerSha256": "d8a64e1c3a1afdc340c4b86feaacb88e2d81d66972afbd58e743b7c5b8d1cbdb",
-      "manifestSha256": "5cf780d755157af9333a9785443bd0885e32f67faa14332ab9ef918002e83421",
-      "receiptsSha256": "0d06ba6f2be84c6026f4433425ddd84fe7f4185c5cc05c1bcec3b4f3376b59b4"
+      "manifestSha256": "f952d991d3b7df1aa3d274dcaae58f35c197bfa424d48020fd7d5842bf52b2d0",
+      "receiptsSha256": "11448802267be616c8228fecd95c524fac6f25da511b1efec309d437af73f072"
     }
   });
 
