@@ -296,7 +296,10 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
     setSupport(getBrowserSupport());
   }, []);
 
+  const probeGenerationRef = useRef(0);
+
   const adoptClient = useCallback((pinClient: PinClient | null) => {
+    probeGenerationRef.current += 1;
     clientRef.current = pinClient;
     setClient(pinClient);
     setConnectionMode(pinClient ? (pinClient.mode === "usb" ? "usb" : "remote") : null);
@@ -317,7 +320,9 @@ export function PinDeviceProvider({ children }: { children: React.ReactNode }) {
   }, [adoptClient]);
 
   const probeService = useCallback(async (pinClient: PinClient) => {
-    const current = () => clientRef.current === pinClient;
+    const generation = ++probeGenerationRef.current;
+    const current = () =>
+      clientRef.current === pinClient && probeGenerationRef.current === generation;
     const probeTimeout =
       pinClient.mode === "remote" ? REMOTE_PROBE_TIMEOUT_MS : HEALTH_PROBE_TIMEOUT_MS;
     setServiceStatus("checking");

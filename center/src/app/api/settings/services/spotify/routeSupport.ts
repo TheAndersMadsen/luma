@@ -16,6 +16,7 @@ import {
   unavailableSpotifyStatus,
 } from "@/server/spotifyBridge";
 import { SIGN_IN_AGAIN } from "@/server/routeErrors";
+import { RequestBodyError, readBoundedJson } from "@/server/requestBody";
 
 const PRIVATE_HEADERS = { "cache-control": "private, no-store" } as const;
 const MAX_SETTINGS_BODY_BYTES = 2 * 1024;
@@ -58,66 +59,21 @@ export async function boundedJsonBody(
   options: BoundedJsonBodyOptions = {},
 ): Promise<unknown> {
   const maxBytes = options.maxBytes ?? MAX_SETTINGS_BODY_BYTES;
-  const tooLargeMessage = options.tooLargeMessage ?? "Spotify settings are too large.";
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 64 * 1024) {
     throw new SpotifyBridgeError("invalid_response", 500, "The request limit is invalid.");
   }
-  const contentType = request.headers.get("content-type")?.toLowerCase() ?? "";
-  if (!/^application\/json(?:\s*;|$)/u.test(contentType)) {
-    throw new SpotifyBridgeError("invalid_response", 415, "Expected a JSON body.");
-  }
-  const declared = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    throw new SpotifyBridgeError("invalid_response", 413, tooLargeMessage);
-  }
-  if (!request.body) {
-    throw new SpotifyBridgeError("invalid_response", 400, "Expected a JSON body.");
-  }
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  let timedOut = false;
-  let requestAborted = request.signal.aborted;
-  const cancelForAbort = () => {
-    requestAborted = true;
-    void reader.cancel().catch(() => undefined);
-  };
-  request.signal.addEventListener("abort", cancelForAbort, { once: true });
-  if (requestAborted) void reader.cancel().catch(() => undefined);
-  const deadline = setTimeout(() => {
-    timedOut = true;
-    void reader.cancel().catch(() => undefined);
-  }, SETTINGS_BODY_TIMEOUT_MS);
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        throw new SpotifyBridgeError("invalid_response", 413, tooLargeMessage);
-      }
-      chunks.push(value);
+    return await readBoundedJson(request, {
+      maxBytes,
+      timeoutMs: SETTINGS_BODY_TIMEOUT_MS,
+      tooLargeMessage: options.tooLargeMessage ?? "Spotify settings are too large.",
+      timeoutMessage: "Spotify settings took too long to send.",
+    });
+  } catch (error) {
+    if (error instanceof RequestBodyError) {
+      throw new SpotifyBridgeError("invalid_response", error.status, error.message);
     }
-  } finally {
-    clearTimeout(deadline);
-    request.signal.removeEventListener("abort", cancelForAbort);
-    reader.releaseLock();
-  }
-  if (timedOut || requestAborted) {
-    throw new SpotifyBridgeError("invalid_response", 408, "Spotify settings took too long to send.");
-  }
-  const body = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  const text = new TextDecoder().decode(body);
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new SpotifyBridgeError("invalid_response", 400, "Expected a JSON body.");
+    throw error;
   }
 }
 

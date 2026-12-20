@@ -264,6 +264,9 @@ export function installControllerReducer(
     }
 
     case "inspection-completed": {
+      if (state.stage === "operating") {
+        return state;
+      }
       return {
         ...state,
         stage: getStageFromInspection(action.inspection),
@@ -279,6 +282,9 @@ export function installControllerReducer(
     }
 
     case "inspection-failed": {
+      if (state.stage === "operating") {
+        return state;
+      }
       return {
         ...state,
         stage: "error",
@@ -377,6 +383,8 @@ export function deriveInstallControllerCommands(
       ? PIN_LOCKED_COPY
       : PIN_UNLOCK_UNCONFIRMED_COPY;
   const installerAvailable = state.inspection?.packages.installer.installed ?? false;
+  const inspectionStaleAfterError = state.stage === "error";
+  const staleErrorReason = "Check the Pin again before running another change.";
 
   return {
     connect: {
@@ -404,33 +412,44 @@ export function deriveInstallControllerCommands(
       disabled:
         state.isBusy ||
         !hasInspection ||
+        inspectionStaleAfterError ||
         Boolean(state.inspection?.installActionsBlocked) ||
         deviceCredentialUnavailable,
       reason: state.isBusy
         ? "Wait for the current task to finish."
         : !hasInspection
           ? "Connect a device and inspect its state first."
-          : state.inspection.installActionsBlocked
-            ? installActionsBlockedReason
-            : deviceCredentialUnavailable
-              ? credentialUnavailableReason
-              : null,
+          : inspectionStaleAfterError
+            ? staleErrorReason
+            : state.inspection.installActionsBlocked
+              ? installActionsBlockedReason
+              : deviceCredentialUnavailable
+                ? credentialUnavailableReason
+                : null,
     },
     installApkFile: {
       visible: hasConnection || hasInspection,
       label: "Install an APK file…",
-      disabled: state.isBusy || !hasConnection || !hasInspection || deviceCredentialUnavailable || !installerAvailable,
+      disabled:
+        state.isBusy ||
+        !hasConnection ||
+        !hasInspection ||
+        inspectionStaleAfterError ||
+        deviceCredentialUnavailable ||
+        !installerAvailable,
       reason: state.isBusy
         ? "Wait for the current task to finish."
         : !hasConnection
           ? "Connect a device before installing an APK file."
           : !hasInspection
             ? "Connect a device and inspect its state first."
-            : deviceCredentialUnavailable
-              ? credentialUnavailableReason
-              : !installerAvailable
-                ? "APK file install requires the Device Installer to be installed."
-                : null,
+            : inspectionStaleAfterError
+              ? staleErrorReason
+              : deviceCredentialUnavailable
+                ? credentialUnavailableReason
+                : !installerAvailable
+                  ? "APK file install requires the Device Installer to be installed."
+                  : null,
     },
     uninstall: {
       visible:
@@ -438,14 +457,16 @@ export function deriveInstallControllerCommands(
         state.stage !== "operating" &&
         !(state.stage === "result" && state.lastOperationResult?.kind === "uninstall" && resultSuccessful),
       label: "Uninstall Luma…",
-      disabled: state.isBusy || !hasConnection || !hasRemovableState,
+      disabled: state.isBusy || !hasConnection || inspectionStaleAfterError || !hasRemovableState,
       reason: state.isBusy
         ? "Wait for the current task to finish."
         : !hasConnection
           ? "Connect a device before uninstalling."
-          : !hasRemovableState
-            ? "Nothing to remove. This device does not currently have managed packages installed."
-            : null,
+          : inspectionStaleAfterError
+            ? staleErrorReason
+            : !hasRemovableState
+              ? "Nothing to remove. This device does not currently have managed packages installed."
+              : null,
     },
     removeConflicts: {
       visible:
@@ -454,14 +475,16 @@ export function deriveInstallControllerCommands(
         !(state.stage === "result" && state.lastOperationResult?.kind === "remove-conflicts" && resultSuccessful) &&
         hasDetectedConflicts,
       label: "Remove conflicting apps…",
-      disabled: state.isBusy || !hasConnection || !hasDetectedConflicts,
+      disabled: state.isBusy || !hasConnection || inspectionStaleAfterError || !hasDetectedConflicts,
       reason: state.isBusy
         ? "Wait for the current task to finish."
         : !hasConnection
           ? "Connect a device before removing conflicts."
-          : !hasDetectedConflicts
-            ? "No known conflicting packages were detected."
-            : null,
+          : inspectionStaleAfterError
+            ? staleErrorReason
+            : !hasDetectedConflicts
+              ? "No known conflicting packages were detected."
+              : null,
     },
     removeUnrecognized: {
       visible:
@@ -469,14 +492,16 @@ export function deriveInstallControllerCommands(
         state.stage !== "operating" &&
         unrecognizedPackageCount > 0,
       label: "Remove unrecognized apps…",
-      disabled: state.isBusy || !hasConnection || unrecognizedPackageCount === 0,
+      disabled: state.isBusy || !hasConnection || inspectionStaleAfterError || unrecognizedPackageCount === 0,
       reason: state.isBusy
         ? "Wait for the current task to finish."
         : !hasConnection
           ? "Connect a device before removing unrecognized apps."
-          : unrecognizedPackageCount === 0
-            ? "No unrecognized apps were detected."
-            : null,
+          : inspectionStaleAfterError
+            ? staleErrorReason
+            : unrecognizedPackageCount === 0
+              ? "No unrecognized apps were detected."
+              : null,
     },
     recheck: {
       visible:

@@ -18,12 +18,28 @@ export const SessionIdentityContext = createContext<SessionIdentity | null>(null
 /** INFERRED Luma UX: reauthenticate in place so an unfinished edit survives. */
 export function SessionReconnect({ onReconnected }: { onReconnected?: () => void } = {}) {
   const identity = useContext(SessionIdentityContext);
+  const pathname = usePathname();
+
+  if (!identity?.email) {
+    const href = pathname ? `/login?next=${encodeURIComponent(pathname)}` : "/login";
+    return <Link href={href}>Sign in again</Link>;
+  }
+
+  return <SessionReconnectModal identity={identity} onReconnected={onReconnected} />;
+}
+
+function SessionReconnectModal({
+  identity,
+  onReconnected,
+}: {
+  identity: SessionIdentity;
+  onReconnected?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const router = useRouter();
-  const pathname = usePathname();
 
   useEffect(() => {
     if (open) dialog.current?.showModal();
@@ -34,8 +50,6 @@ export function SessionReconnect({ onReconnected }: { onReconnected?: () => void
     setOpen(false);
     trigger.current?.focus();
   }
-
-  if (!identity?.email) return <Link href={`/login?next=${encodeURIComponent(pathname)}`}>Sign in</Link>;
 
   return <>
     <button ref={trigger} type="button" className={styles.reconnect} onClick={() => setOpen(true)}>Reconnect</button>

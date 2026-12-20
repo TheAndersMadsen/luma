@@ -55,6 +55,13 @@ export function useFoodIntake(date: Date) {
     queryKey: [...FOOD_INTAKE_KEY, dayKey(date)],
     queryFn: async () => {
       const response = await fetch(`/api/account/food-intake?${dayWindow(date)}`, { cache: "no-store" });
+      if (response.status === 401) {
+        return {
+          intake: null,
+          state: "degraded",
+          reauthenticate: true,
+        } satisfies FoodIntakeResponse;
+      }
       if (!response.ok) throw new Error(`food intake returned ${response.status}`);
       return (await response.json()) as FoodIntakeResponse;
     },

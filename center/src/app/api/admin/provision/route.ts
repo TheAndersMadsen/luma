@@ -6,8 +6,7 @@ import {
   cosmosDeadlineSignal,
 } from "@/server/cosmos";
 import { sourceHeaders } from "@/server/headers";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
+import { RequestBodyError, isPlainObject, readBoundedJson } from "@/server/requestBody";
 import { isSameOriginRequest, SESSION_COOKIE, verifySession } from "@/server/auth";
 
 const NO_STORE = { "cache-control": "private, no-store, max-age=0" };
@@ -59,17 +58,18 @@ export async function POST(request: Request) {
   }
 
   // A device id and a fixed product: nothing that needs an unbounded read.
-  let body: { device_id?: unknown; product?: unknown };
+  let raw: unknown;
   try {
-    body = (await boundedJsonBody(request, {
+    raw = await readBoundedJson(request, {
       tooLargeMessage: "That request is too large.",
-    })) as { device_id?: unknown; product?: unknown };
+    });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return Response.json({ error: error.message }, { status: error.status, headers: NO_STORE });
     }
     throw error;
   }
+  const body = isPlainObject(raw) ? raw : {};
 
   const deviceId = typeof body.device_id === "string" ? body.device_id.trim().toLowerCase() : "";
   if (!deviceId || !/^[0-9a-f]+$/.test(deviceId)) {

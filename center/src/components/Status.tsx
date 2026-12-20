@@ -171,9 +171,6 @@ export function SessionExpiredClause({ onReconnected }: { onReconnected?: () => 
   );
 }
 
-/** The one sentence for absence. Also the title on every inert control. */
-export const ABSENT_TITLE = "Unavailable";
-
 /**
  * Anything that failed, or that a wearer needs warning about.
  *

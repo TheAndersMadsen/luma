@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UpdateSettingsRequest } from "@/lib/pin-device";
 import { logError, logInfo } from "@/lib/pin-device";
@@ -72,6 +72,25 @@ export function useDeviceSettings(scope: string): DeviceSettingsController {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saveGenerationRef = useRef(0);
+  const clientRef = useRef(client);
+  clientRef.current = client;
+
+  useEffect(() => {
+    saveGenerationRef.current += 1;
+    if (savedTimer.current) {
+      clearTimeout(savedTimer.current);
+      savedTimer.current = undefined;
+    }
+    setSaveStatus("idle");
+    setSaveError(null);
+    return () => {
+      if (savedTimer.current) {
+        clearTimeout(savedTimer.current);
+        savedTimer.current = undefined;
+      }
+    };
+  }, [client]);
 
   const query = useQuery<DeviceSettingsSnapshot>({
     queryKey,
@@ -90,9 +109,11 @@ export function useDeviceSettings(scope: string): DeviceSettingsController {
   });
 
   const mutation = useMutation({
-    mutationFn: async (request: UpdateSettingsRequest) => {
-      if (!client) throw new Error("No Pin is connected.");
-      const response = await client.updateSettings(request);
+    mutationFn: async (input: {
+      readonly targetClient: NonNullable<typeof client>;
+      readonly request: UpdateSettingsRequest;
+    }) => {
+      const response = await input.targetClient.updateSettings(input.request);
       return normalizeSettingsResponse(response);
     },
   });
@@ -101,7 +122,8 @@ export function useDeviceSettings(scope: string): DeviceSettingsController {
 
   const save = useCallback(
     async (request: UpdateSettingsRequest): Promise<boolean> => {
-      if (!client) {
+      const targetClient = client;
+      if (!targetClient) {
         setSaveError("No Pin is connected.");
         setSaveStatus("error");
         return false;
@@ -118,7 +140,12 @@ export function useDeviceSettings(scope: string): DeviceSettingsController {
         return false;
       }
 
-      if (savedTimer.current) clearTimeout(savedTimer.current);
+      const generation = ++saveGenerationRef.current;
+      const targetQueryKey = queryKey;
+      if (savedTimer.current) {
+        clearTimeout(savedTimer.current);
+        savedTimer.current = undefined;
+      }
       setSaveStatus("saving");
       setSaveError(null);
 
@@ -127,13 +154,29 @@ export function useDeviceSettings(scope: string): DeviceSettingsController {
       logInfo(scope, "Saving device settings", { changedFields });
 
       try {
-        const next = await mutation.mutateAsync(filtered);
-        queryClient.setQueryData(queryKey, next);
+        const next = await mutation.mutateAsync({ targetClient, request: filtered });
+        if (generation !== saveGenerationRef.current) {
+          return true;
+        }
+        queryClient.setQueryData(targetQueryKey, next);
+        if (clientRef.current !== targetClient) {
+          return true;
+        }
         setSaveStatus("saved");
-        savedTimer.current = setTimeout(() => setSaveStatus("idle"), 3_000);
+        savedTimer.current = setTimeout(() => {
+          if (generation === saveGenerationRef.current) {
+            setSaveStatus("idle");
+          }
+        }, 3_000);
         logInfo(scope, "Device settings saved", { changedFields });
         return true;
       } catch (error) {
+        if (
+          generation !== saveGenerationRef.current ||
+          clientRef.current !== targetClient
+        ) {
+          return false;
+        }
         const message = deviceErrorMessage(error, "Couldn’t save these settings.");
         logError(scope, "Failed to save device settings", error, {
           changedFields,
@@ -147,7 +190,11 @@ export function useDeviceSettings(scope: string): DeviceSettingsController {
   );
 
   const clearSaveState = useCallback(() => {
-    if (savedTimer.current) clearTimeout(savedTimer.current);
+    saveGenerationRef.current += 1;
+    if (savedTimer.current) {
+      clearTimeout(savedTimer.current);
+      savedTimer.current = undefined;
+    }
     setSaveStatus("idle");
     setSaveError(null);
   }, []);

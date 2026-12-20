@@ -14,12 +14,11 @@
  * Cosmos keeps the wearer's words. Center holds no note key and seals nothing.
  */
 
-import type { CosmosNoteDto, NoteRecord } from "@/lib/contracts/notes";
+import type { CosmosNoteDto } from "@/lib/contracts/notes";
 import { cosmosNoteSchema } from "@/lib/contracts/notes";
 import type { SpringPage } from "@/lib/contracts/pagination";
 import { springPageSchema } from "@/lib/contracts/pagination";
 import { parseResponse } from "@/lib/contracts/parse";
-import { mapCosmosNote } from "@/lib/noteMapping";
 import { COSMOS_WEBAPI_ENABLED, CosmosHttpError, webapiGet, webapiPost } from "../cosmos";
 import {
   NOTHING_MATCHED,
@@ -114,12 +113,6 @@ export async function getNotesPage({
   } catch (error) {
     return failedWebapi(EMPTY_PAGE, error);
   }
-}
-
-/** The newest `size` notes as dashboard records. */
-export async function getNotes(size: number = STOCK_PAGE_SIZE): Promise<Sourced<NoteRecord[]>> {
-  const page = await getNotesPage({ size });
-  return { ...page, data: page.data.content.map(mapCosmosNote), total: page.data.totalElements };
 }
 
 /** One note; `live(null)` when Cosmos says this wearer has no such note. */

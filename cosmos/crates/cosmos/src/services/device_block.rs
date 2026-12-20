@@ -255,14 +255,35 @@ fn block_list_unreadable() -> Status {
 }
 
 /// The block-mode layer `lib.rs` installs inside the front door.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DeviceBlockLayer;
+#[derive(Clone, Default)]
+pub struct DeviceBlockLayer {
+    store: Option<SharedStore>,
+}
+
+impl DeviceBlockLayer {
+    /// Reuse the workload's already-configured store instead of opening a
+    /// second connection pool on the first live Pin RPC.
+    pub fn with_store(store: SharedStore) -> Self {
+        Self { store: Some(store) }
+    }
+}
+
+impl std::fmt::Debug for DeviceBlockLayer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceBlockLayer")
+            .field("has_store", &self.store.is_some())
+            .finish()
+    }
+}
 
 impl<S> tower::Layer<S> for DeviceBlockLayer {
     type Service = DeviceBlockService<S>;
 
     fn layer(&self, inner: S) -> Self::Service {
-        DeviceBlockService { inner, store: None }
+        DeviceBlockService {
+            inner,
+            store: self.store.clone(),
+        }
     }
 }
 

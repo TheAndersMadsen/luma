@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
+import { SessionReconnect } from "@/components/SessionReconnect";
 import { StatusChip, Switch, type StatusTone } from "@/components/Status";
 import settings from "../../settings.module.css";
 import styles from "./services.module.css";
@@ -782,7 +782,7 @@ export function McpServersCard({ operator }: { operator: boolean }) {
         {message ? (
           <div className={styles.integrationMessage} data-tone={message.tone} role="status">
             {message.text}
-            {message.signIn ? <> <Link href="/login">Sign in again</Link>.</> : null}
+            {message.signIn ? <> <SessionReconnect />.</> : null}
           </div>
         ) : null}
       </fieldset>

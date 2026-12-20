@@ -175,6 +175,8 @@ enum Step {
     Superseded(Box<pb::SynapseUnderstandingRequest>),
     /// Model error or step deadline, classified without provider response text.
     Failed(&'static str),
+    /// The response receiver hung up; abandon the in-flight model call.
+    Cancelled,
 }
 
 enum ToolBatchStep {
@@ -318,16 +320,23 @@ impl BidiSession {
 
         loop {
             if !inbound_open {
-                return match pending.await {
-                    Ok(Ok(r)) => Step::Answer(r),
-                    Ok(Err(error)) => Step::Failed(super::engine::model_failure_outcome(&error)),
-                    Err(_) => Step::Failed("deadline"),
+                return tokio::select! {
+                    biased;
+                    _ = self.tx.closed() => Step::Cancelled,
+                    resolved = &mut pending => match resolved {
+                        Ok(Ok(r)) => Step::Answer(r),
+                        Ok(Err(error)) => Step::Failed(super::engine::model_failure_outcome(&error)),
+                        Err(_) => Step::Failed("deadline"),
+                    },
                 };
             }
             tokio::select! {
-                // Bias the inbound branch so a barge-in already queued wins over a
-                // model reply landing in the same poll.
+                // Bias the disconnect and inbound branches so cancellation or
+                // barge-in already queued wins over a model reply landing in
+                // the same poll.
                 biased;
+
+                _ = self.tx.closed() => return Step::Cancelled,
 
                 incoming = inbound.next() => {
                     match incoming {
@@ -740,9 +749,7 @@ impl BidiSession {
                 let model_step_budget = if music_provider_retry_pending {
                     super::engine::music_extraction_step_timeout(budget_left)
                 } else {
-                    budget_left
-                        .saturating_sub(Duration::from_millis(750))
-                        .min(MODEL_STEP_TIMEOUT)
+                    super::engine::step_timeout_for(budget_left)
                 };
                 match self
                     .step(
@@ -761,16 +768,21 @@ impl BidiSession {
                         run.finish_recorded("superseded", &self.tools).await;
                         return Flow::Supersede(req);
                     }
+                    Step::Cancelled => {
+                        run.finish_recorded("cancelled", &self.tools).await;
+                        return Flow::Closed;
+                    }
                     Step::Answer(r) => {
                         music_provider_retry_pending = false;
                         r
                     }
                     Step::Failed(outcome) => {
-                        if initial_model_retry_available
-                            && outcome == "model_unreachable"
-                            && !super::llm::current_request_has_tool_result(&messages)
-                            && run_deadline.saturating_duration_since(std::time::Instant::now())
-                                > TERMINAL_RESERVE
+                        if matches!(outcome, "model_unreachable" | "deadline")
+                            && super::engine::can_retry_initial_model(
+                                initial_model_retry_available,
+                                super::llm::current_request_has_tool_result(&messages),
+                                run_deadline.saturating_duration_since(std::time::Instant::now()),
+                            )
                         {
                             initial_model_retry_available = false;
                             continue;
@@ -807,6 +819,10 @@ impl BidiSession {
                                         Step::Superseded(request) => {
                                             run.finish_recorded("superseded", &self.tools).await;
                                             return Flow::Supersede(request);
+                                        }
+                                        Step::Cancelled => {
+                                            run.finish_recorded("cancelled", &self.tools).await;
+                                            return Flow::Closed;
                                         }
                                         Step::Answer(recovered) => {
                                             if let Some(answer) = recovered
@@ -970,6 +986,7 @@ impl BidiSession {
                     return Flow::Closed;
                 }
                 messages.push(tool_result(&tc, UNRECOGNIZED_FUNCTION));
+                actions_in_run += 1;
                 parent = obs_id;
                 continue;
             }
@@ -1087,6 +1104,7 @@ impl BidiSession {
                             return Flow::Closed;
                         }
                         messages.push(tool_result(&tc, &observation));
+                        actions_in_run += 1;
                         parent = obs_id;
                         continue;
                     }
@@ -1125,10 +1143,13 @@ impl BidiSession {
                 let wait_for = run_deadline
                     .saturating_duration_since(std::time::Instant::now())
                     .min(self.device_timeout);
-                let awaited =
-                    match tokio::time::timeout(wait_for, await_observation(inbound, &action_id))
-                        .await
-                    {
+                let awaited = tokio::select! {
+                    biased;
+                    _ = self.tx.closed() => Awaited::Closed,
+                    resolved = tokio::time::timeout(
+                        wait_for,
+                        await_observation(inbound, &action_id),
+                    ) => match resolved {
                         Ok(a) => a,
                         // Deadline blown. We still do not invent the observation we
                         // never received, but we do speak. A half-close here only
@@ -1140,7 +1161,8 @@ impl BidiSession {
                             run.finish_recorded("deadline", &self.tools).await;
                             return flow;
                         }
-                    };
+                    },
+                };
                 let (obs_id, obs) = match awaited {
                     Awaited::Observation { id, content } => (id, content),
                     Awaited::Supersede(req) => {
@@ -1153,6 +1175,7 @@ impl BidiSession {
                     }
                 };
 
+                actions_in_run += 1;
                 messages.push(tool_result(&tc, &obs.observation));
                 device_observed_in_run = true;
                 // One look per run. On the legacy transport the replayed look
@@ -1282,11 +1305,16 @@ impl BidiSession {
                     }
                 }
             }
-            if actions_in_run.saturating_add(batch.len()) > MAX_STEPS {
+            // Never exceed the run's action ceiling (`Switchboard.mActionLimit`),
+            // matching the legacy engine's `room` cap rather than failing the
+            // whole run when at least one call in the batch still fits.
+            let room = MAX_STEPS.saturating_sub(actions_in_run);
+            if room == 0 {
                 let flow = self.too_many_actions(parent).await;
                 run.finish_recorded("too_many_actions", &self.tools).await;
                 return flow;
             }
+            batch.truncate(room);
             run.note_tool_calls(batch.len().saturating_sub(1));
 
             let mut action_ids = Vec::with_capacity(batch.len());
@@ -1479,6 +1507,10 @@ impl BidiSession {
                 Step::Superseded(request) => {
                     run.finish_recorded("superseded", &self.tools).await;
                     return Flow::Supersede(request);
+                }
+                Step::Cancelled => {
+                    run.finish_recorded("cancelled", &self.tools).await;
+                    return Flow::Closed;
                 }
                 Step::Answer(recovered) => {
                     if let Some(answer) = recovered
@@ -1757,7 +1789,11 @@ fn build_history(req: &pb::SynapseUnderstandingRequest, instructions: &str) -> V
     }
 
     if let Some(dc) = req.device_context.as_ref() {
-        for turn in &dc.turns {
+        let replayed = &dc.turns[dc
+            .turns
+            .len()
+            .saturating_sub(super::engine::CONTEXT_CAPACITY)..];
+        for turn in replayed {
             match turn.content.as_ref() {
                 Some(pb::synapse_chat_turn::Content::UserRequest(u)) => {
                     let text = if u.repaired_request.is_empty() {
@@ -1813,11 +1849,12 @@ fn build_history(req: &pb::SynapseUnderstandingRequest, instructions: &str) -> V
     // device's `repaired_request` is the authoritative text where it differs, and
     // `replay` above already preferred it.
     let utterance = super::engine::current_utterance(req);
-    let already_replayed = messages
-        .iter()
-        .rev()
-        .find(|m| m.role == Role::User)
-        .is_some_and(|m| m.content == utterance);
+    let already_replayed = req.device_context.is_some()
+        && messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::User)
+            .is_some_and(|m| m.content == utterance);
     if !already_replayed && !utterance.is_empty() {
         messages.push(ChatMessage::user(utterance.to_owned()));
     }

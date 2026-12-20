@@ -583,6 +583,9 @@ fn capture_matches(
             .all(|word| words.iter().any(|candidate| candidate == word))
 }
 
+/// Maximum search query length, matching `notes_api` and `notable_api`.
+const MAX_QUERY_CHARS: usize = 256;
+
 /// Search the complete capture index, including private vision metadata.
 /// Captions and tags are used for matching but never leave Cosmos.
 ///
@@ -603,8 +606,19 @@ async fn search_captures(
         size: query.size,
     }
     .window();
-    if query.query.trim().is_empty() {
+    let needle = query.query.trim();
+    if needle.is_empty() {
         return Json(page_of(Vec::<MemoryDto>::new(), 0, page, size)).into_response();
+    }
+    if needle.chars().count() > MAX_QUERY_CHARS {
+        return (StatusCode::BAD_REQUEST, "the search is too long").into_response();
+    }
+    if needle.contains('\0') {
+        return (
+            StatusCode::BAD_REQUEST,
+            "a search cannot contain a NUL character",
+        )
+            .into_response();
     }
 
     let mut source_offset = 0i64;

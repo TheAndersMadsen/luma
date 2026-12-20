@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
+import android.os.IInterface
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
@@ -17,6 +18,7 @@ import java.lang.reflect.Method
 import java.time.Instant
 import java.util.ArrayDeque
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 internal fun hasActiveHandTrackingHold(
     aiResponseActive: Boolean,
@@ -175,8 +177,7 @@ object HandTrackingTimeoutHooks {
     @Volatile
     private var appContext: Context? = null
 
-    @Volatile
-    private var timerGeneration = 0
+    private val timerGeneration = AtomicInteger(0)
 
     private val timerHandler = Handler(Looper.getMainLooper())
     private val projectionHandler = Handler(Looper.getMainLooper())
@@ -195,6 +196,9 @@ object HandTrackingTimeoutHooks {
     private lateinit var timeoutIntentCounterField: Field
     private lateinit var lastPendingTimeoutField: Field
     private lateinit var handTrackingServiceClass: Class<*>
+    private lateinit var handTrackingSharedInstanceMethod: Method
+    private lateinit var handTrackingIsValidMethod: Method
+    private lateinit var handTrackingIsRunningMethod: Method
     private lateinit var systemModeStubClass: Class<*>
 
     fun install(cl: ClassLoader) {
@@ -229,6 +233,15 @@ object HandTrackingTimeoutHooks {
         timeoutIntentCounterField = managerClass.getDeclaredField("mTimeoutIntentCounter").apply { isAccessible = true }
         lastPendingTimeoutField = managerClass.getDeclaredField("mLastPendingTimeout").apply { isAccessible = true }
         handTrackingServiceClass = cl.loadClass(HAND_TRACKING_SERVICE_CLASS)
+        handTrackingSharedInstanceMethod = handTrackingServiceClass
+            .getDeclaredMethod("sharedInstance")
+            .apply { isAccessible = true }
+        handTrackingIsValidMethod = handTrackingServiceClass
+            .getDeclaredMethod("isValid")
+            .apply { isAccessible = true }
+        handTrackingIsRunningMethod = handTrackingServiceClass
+            .getDeclaredMethod("isRunning")
+            .apply { isAccessible = true }
         systemModeStubClass = cl.loadClass(SYSTEM_MODE_STUB_CLASS)
     }
 
@@ -750,14 +763,14 @@ object HandTrackingTimeoutHooks {
         if (!cancelTimer(manager)) return false
 
         val timeoutMs = timeoutMs(configContext(manager))
-        val generation = ++timerGeneration
+        val generation = timerGeneration.incrementAndGet()
         val targetManager = manager
         val accepted = timerHandler.postDelayed({
             try {
                 val committed = commitHandTrackingTimeoutIfEligible(
                     managerLock = targetManager,
                     expectedGeneration = generation,
-                    currentGeneration = { timerGeneration },
+                    currentGeneration = { timerGeneration.get() },
                     sessionArmed = { sessionArmed },
                     activeHold = { isActiveHold() },
                     stop = {
@@ -774,7 +787,7 @@ object HandTrackingTimeoutHooks {
             }
         }, timeoutMs)
         if (!accepted) {
-            timerGeneration += 1
+            timerGeneration.incrementAndGet()
             logState("Hand tracking timeout queue rejected schedule ($reason)")
             return false
         }
@@ -784,7 +797,7 @@ object HandTrackingTimeoutHooks {
     }
 
     private fun cancelTimer(manager: Any): Boolean {
-        timerGeneration++
+        timerGeneration.incrementAndGet()
         timerHandler.removeCallbacksAndMessages(null)
         val stockTimerCancelled = runCatching {
             cancelTimerMethod.invoke(manager)
@@ -896,7 +909,11 @@ object HandTrackingTimeoutHooks {
     }
 
     private fun systemModeService(): Any? {
-        systemModeServiceRef?.let { return it }
+        systemModeServiceRef?.let { cached ->
+            val alive = (cached as? IInterface)?.asBinder()?.isBinderAlive ?: true
+            if (alive) return cached
+            systemModeServiceRef = null
+        }
         return runCatching {
             val serviceManagerClass = Class.forName("android.os.ServiceManager")
             val getServiceMethod = serviceManagerClass.getMethod("getService", String::class.java)
@@ -910,15 +927,14 @@ object HandTrackingTimeoutHooks {
 
     private fun isActualHandTrackingRunning(reason: String): Boolean {
         return runCatching {
-            val service = handTrackingServiceClass.getDeclaredMethod("sharedInstance").invoke(null)
-            val isValid = handTrackingServiceClass.getDeclaredMethod("isValid").invoke(service) as? Boolean ?: false
+            val service = handTrackingSharedInstanceMethod.invoke(null)
+            val isValid = handTrackingIsValidMethod.invoke(service) as? Boolean ?: false
             if (!isValid) {
                 Log.w(TAG, "Actual hand tracking service invalid during revalidation ($reason)")
                 return false
             }
 
-            val isRunningMethod = handTrackingServiceClass.getDeclaredMethod("isRunning")
-            val running = isRunningMethod.invoke(service) as? Boolean
+            val running = handTrackingIsRunningMethod.invoke(service) as? Boolean
             Log.w(TAG, "Observed actual hand tracking ($reason): running=$running")
             isConfirmedHandTrackingRunning(running)
         }.onFailure {
@@ -941,8 +957,8 @@ object HandTrackingTimeoutHooks {
             }
             .getOrNull() ?: false
         val serviceValid = runCatching {
-            val service = handTrackingServiceClass.getDeclaredMethod("sharedInstance").invoke(null)
-            handTrackingServiceClass.getDeclaredMethod("isValid").invoke(service) as? Boolean
+            val service = handTrackingSharedInstanceMethod.invoke(null)
+            handTrackingIsValidMethod.invoke(service) as? Boolean
         }.onFailure {
             Log.w(TAG, "  Failed to read stock HandTrackingService readiness: ${it.message}")
         }.getOrNull()
@@ -986,7 +1002,7 @@ object HandTrackingTimeoutHooks {
         Log.w(
             TAG,
             "$message | sessionArmed=$sessionArmed aiResponseActive=$aiResponseActive " +
-                "narrationActive=$narrationActive projectionActive=$projectionActive generation=$timerGeneration",
+                "narrationActive=$narrationActive projectionActive=$projectionActive generation=${timerGeneration.get()}",
         )
     }
 
@@ -997,7 +1013,7 @@ object HandTrackingTimeoutHooks {
         narrationActive = false
         projectionActive = false
         managerRef = null
-        timerGeneration += 1
+        timerGeneration.incrementAndGet()
         timerHandler.removeCallbacksAndMessages(null)
         projectionHandler.removeCallbacksAndMessages(null)
     }

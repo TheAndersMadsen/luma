@@ -115,13 +115,13 @@ const MODEL_STEP_TIMEOUT: std::time::Duration = super::runtime::MODEL_STEP_LIMIT
 /// stream the answer, bounded by the anti-hang ceiling. So a step uses the time
 /// it actually has (up to the ceiling) instead of a fixed cap that fired with
 /// budget to spare, while a stuck step still cannot outlive the ceiling.
-fn step_timeout_for(remaining: std::time::Duration) -> std::time::Duration {
+pub(super) fn step_timeout_for(remaining: std::time::Duration) -> std::time::Duration {
     remaining
         .saturating_sub(TERMINAL_RESERVE)
         .min(MODEL_STEP_TIMEOUT)
 }
 
-fn can_retry_initial_model(
+pub(super) fn can_retry_initial_model(
     retry_available: bool,
     has_tool_result: bool,
     remaining: std::time::Duration,
@@ -372,7 +372,7 @@ where
 /// grows every prompt without bound: prompt tokens, per-step latency, and the
 /// run budget all pay for turns the pin has already forgotten. We cited the
 /// constant and never enforced it. Enforce it, keeping the MOST RECENT turns.
-const CONTEXT_CAPACITY: usize = 100;
+pub(super) const CONTEXT_CAPACITY: usize = 100;
 
 /// What the engine tells the model when the wearer used the vision gesture.
 ///
@@ -1341,7 +1341,7 @@ impl Engine {
                         bounded_tool_or_cancel(
                             catalog::execute_tool_with(&call.name, &call.arguments, &tool_context),
                             run_deadline,
-                            ANSWER_RESERVE,
+                            tool_reserve,
                             &tx,
                         )
                     }))
@@ -2460,18 +2460,8 @@ fn node(t: pb::SynapseChatTurn) -> pb::SynapseUnderstandingResponse {
 /// previously sent `DEVICE` for everything, which told a Pin to execute
 /// `Respond` itself, a divergence from every real turn we have on record.
 ///
-/// `COSMOS_RESPOND_SOURCE_DEVICE=1` restores the old behaviour, because this sits
-/// on the one path that decides whether a wearer hears anything at all and no
-/// real Pin has confirmed the change yet.
 fn terminal_source(action: &str) -> pb::SynapseSource {
-    if action == catalog::RESPOND_ACTION
-        && !matches!(
-            std::env::var("COSMOS_RESPOND_SOURCE_DEVICE")
-                .ok()
-                .as_deref(),
-            Some("1") | Some("true")
-        )
-    {
+    if action == catalog::RESPOND_ACTION {
         pb::SynapseSource::Server
     } else {
         pb::SynapseSource::Device

@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { sourceHeaders } from "@/server/headers";
 import { isSameOriginRequest } from "@/server/auth";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
+import { RequestBodyError, isPlainObject, readBoundedJson } from "@/server/requestBody";
 import { getPasscodeState, isPasscode, setPasscode } from "@/server/domain/account";
 import type { PasscodeView } from "@/lib/contracts/account";
 import { accountWriteResponse } from "../accountWriteResponse";
@@ -47,9 +46,9 @@ export async function PUT(request: Request) {
   // Bounded before parsed: the body is four digits, never anything more.
   let raw: unknown;
   try {
-    raw = await boundedJsonBody(request, { tooLargeMessage: "That request is too large." });
+    raw = await readBoundedJson(request, { tooLargeMessage: "That request is too large." });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return NextResponse.json(
         { ok: false, error: error.message },
         { status: error.status, headers: NO_STORE },
@@ -57,8 +56,7 @@ export async function PUT(request: Request) {
     }
     throw error;
   }
-  const body = raw as { passcode?: unknown } | null;
-  const passcode = body?.passcode;
+  const passcode = isPlainObject(raw) ? raw.passcode : undefined;
   if (!isPasscode(passcode)) {
     return NextResponse.json(
       { ok: false, error: "A passcode is exactly four digits." },

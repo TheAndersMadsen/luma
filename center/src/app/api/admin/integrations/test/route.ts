@@ -5,8 +5,7 @@ import {
   cosmosDeadlineSignal,
 } from "@/server/cosmos";
 import { isSameOriginRequest } from "@/server/auth";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
+import { RequestBodyError, readBoundedJson } from "@/server/requestBody";
 import { requireOperatorRequest } from "@/server/operator";
 
 const path = "/admin/integrations/test";
@@ -23,12 +22,12 @@ export async function POST(request: Request) {
 
   let body: unknown;
   try {
-    body = await boundedJsonBody(request, {
+    body = await readBoundedJson(request, {
       maxBytes: 64 * 1024,
       tooLargeMessage: "That test request is too large.",
     });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return Response.json({ error: error.message }, { status: error.status });
     }
     throw error;

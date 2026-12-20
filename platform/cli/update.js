@@ -32,6 +32,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { acquireAtomicLock } = require('./lock');
 
 const {
   BUILD_DIR,
@@ -223,7 +224,8 @@ function renderUpdateUnits({ user = os.userInfo().username, home = os.homedir() 
     ['LUMA_ENV_FILE', ENV_FILE],
   ].map(([name, value]) => `Environment=${unitValue(`${name}=${value}`)}`);
   if (!/^[a-z_][a-z0-9_-]*\$?$/iu.test(user)) throw new Error(`automatic updates cannot run as user ${user}`);
-  const service = (description, mode) => [
+  const quotedRequestFile = unitValue(REQUEST_FILE);
+  const service = (description, mode, { consumeRequest = false } = {}) => [
     '[Unit]',
     `Description=${description}`,
     'Wants=network-online.target',
@@ -234,10 +236,10 @@ function renderUpdateUnits({ user = os.userInfo().username, home = os.homedir() 
     `User=${user}`,
     ...environment,
     `ExecStart=${unitValue(luma)} update production ${mode}`,
-    // Consumes a Center's update request, whether the run was requested from
-    // Center or came from the nightly timer, so a finished request never
-    // triggers a second update.
-    `ExecStopPost=/usr/bin/rm -f ${REQUEST_FILE}`,
+    // Only the installing service consumes a Center update request; the hourly
+    // `--check` service must leave a pending request untouched so it is not
+    // dropped before `luma-update.service` runs.
+    ...(consumeRequest ? [`ExecStopPost=/usr/bin/rm -f ${quotedRequestFile}`] : []),
     '',
   ].join('\n');
   const timer = (description, calendar, delay) => [
@@ -258,7 +260,7 @@ function renderUpdateUnits({ user = os.userInfo().username, home = os.homedir() 
     'Description=Run an update the operator requested from Center (luma update production --auto)',
     '',
     '[Path]',
-    `PathExistsGlob=${REQUEST_FILE}`,
+    `PathExists=${REQUEST_FILE}`,
     'Unit=luma-update.service',
     '',
     '[Install]',
@@ -266,7 +268,7 @@ function renderUpdateUnits({ user = os.userInfo().username, home = os.homedir() 
     '',
   ].join('\n');
   return Object.freeze({
-    'luma-update.service': service('Install a newer Luma release (luma update production --auto)', '--auto'),
+    'luma-update.service': service('Install a newer Luma release (luma update production --auto)', '--auto', { consumeRequest: true }),
     [UPDATE_TIMER]: timer('Install newer Luma releases at night', '*-*-* 03:00:00', '2h'),
     'luma-update-check.service': service('Check for a newer Luma release (luma update production --check)', '--check'),
     [CHECK_TIMER]: timer('Check for newer Luma releases every hour', 'hourly', '5m'),
@@ -684,20 +686,7 @@ function unpackOperator(archive, version, runtime) {
 }
 
 function acquireLock() {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      fs.writeFileSync(LOCK_FILE, `${process.pid}\n`, { mode: 0o600, flag: 'wx' });
-      return () => fs.rmSync(LOCK_FILE, { force: true });
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      const pid = Number(fs.readFileSync(LOCK_FILE, 'utf8').trim());
-      let alive = false;
-      try { process.kill(pid, 0); alive = Number.isSafeInteger(pid) && pid > 0; } catch { alive = false; }
-      if (alive) throw new Error(`another update (process ${pid}) is running`);
-      fs.rmSync(LOCK_FILE, { force: true });
-    }
-  }
-  throw new Error(`${LOCK_FILE} could not be taken`);
+  return acquireAtomicLock(LOCK_FILE, 'another update is running');
 }
 
 // Runs `luma ARGS` from an operator folder, with this server's locations, and

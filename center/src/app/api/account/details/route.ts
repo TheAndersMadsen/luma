@@ -1,10 +1,9 @@
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
+import { RequestBodyError, readBoundedJson } from "@/server/requestBody";
 import type { AccountDetails, AccountDetailsView } from "@/lib/contracts/account";
 import { SESSION_COOKIE, isSameOriginRequest, verifySession } from "@/server/auth";
 import { getAccountDetails, parseAccountDetailsWrite, saveAccountDetails } from "@/server/domain/account";
 import type { Sourced } from "@/server/domain/provenance";
 import { sourceHeaders } from "@/server/headers";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { accountWriteResponse } from "../accountWriteResponse";
@@ -113,9 +112,9 @@ export async function POST(request: Request) {
   // refused before it is parsed, declared length or not.
   let raw: unknown;
   try {
-    raw = await boundedJsonBody(request, { tooLargeMessage: "That details update is too large." });
+    raw = await readBoundedJson(request, { tooLargeMessage: "That details update is too large." });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
     throw error;

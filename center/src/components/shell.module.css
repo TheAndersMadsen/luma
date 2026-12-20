@@ -220,6 +220,14 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
+  background: rgba(22, 23, 23, 0.84);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--outline-shadow);
+  transition: background-color var(--transition-duration) ease-out;
+}
+
+.homeLink:hover {
+  background: var(--luma-colors-button-background-dark-secondary-base);
 }
 
 
@@ -245,10 +253,26 @@
 .systemToolbar::before {
   content: "";
   position: absolute;
-  inset: 0;
-  background: linear-gradient(to top, var(--luma-colors-black) 20%, transparent);
+  top: -18px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.96) 44%,
+    rgba(0, 0, 0, 0.6) 76%,
+    transparent
+  );
   pointer-events: none;
   z-index: -1;
+}
+
+@media (max-width: 560px) {
+  .systemToolbar {
+    padding: 14px calc(16px + env(safe-area-inset-right))
+      calc(14px + env(safe-area-inset-bottom))
+      calc(16px + env(safe-area-inset-left));
+  }
 }
 
 .systemToolbar > * > * {
@@ -666,7 +690,7 @@
 
 .main {
   min-height: calc(100dvh - var(--toolbarHeight));
-  padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  padding-bottom: calc(132px + env(safe-area-inset-bottom));
 }
 
 /* The "talk to your Pin" entry in the system row, clearly secondary, and the

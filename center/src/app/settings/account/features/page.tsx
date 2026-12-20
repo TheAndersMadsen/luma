@@ -1,13 +1,16 @@
 "use client";
 
-import Link from "next/link";
+import { z } from "zod/mini";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import settings from "../../settings.module.css";
 import styles from "./features.module.css";
 import { EmptyState, SectionSkeleton } from "@/components/States";
+import { SessionReconnect } from "@/components/SessionReconnect";
 import { StatusMessage, Switch } from "@/components/Status";
 import { SearchIcon } from "@/icons";
-import type { Feature } from "@/lib/contracts/features";
+import { featureSchema, type Feature } from "@/lib/contracts/features";
+
+const featuresListSchema = z.array(featureSchema);
 
 /**
  * Settings → Features, as humane.center had it in each account's Settings →
@@ -140,17 +143,20 @@ export default function Page() {
   const [delivery, setDelivery] = useState<{ name: string; result: DeliveryResult } | null>(null);
   const [search, setSearch] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (options: { readonly silent?: boolean } = {}) => {
+    if (!options.silent) setLoading(true);
     const response = await fetch("/api/settings/features", { cache: "no-store" }).catch(() => null);
     const body = (await response?.json().catch(() => null)) as unknown;
-    if (!response?.ok || !Array.isArray(body)) {
-      const reauthenticate = (body as { reauthenticate?: unknown } | null)?.reauthenticate === true;
+    const parsed = featuresListSchema.safeParse(body);
+    if (!response?.ok || !parsed.success) {
+      const reauthenticate =
+        response?.status === 401 ||
+        (body as { reauthenticate?: unknown } | null)?.reauthenticate === true;
       setError({ message: "Your features couldn’t be loaded.", reauthenticate });
       setLoading(false);
       return;
     }
-    setFeatures(body as FeatureView[]);
+    setFeatures(parsed.data);
     setError(null);
     setLoading(false);
   }, []);
@@ -195,7 +201,7 @@ export default function Page() {
     } else if (body?.delivery) {
       setDelivery({ name: feature.name, result: body.delivery });
     }
-    await load();
+    await load({ silent: true });
     setBusy(null);
   }
 
@@ -224,7 +230,8 @@ export default function Page() {
       {loading ? <SectionSkeleton rows={6} /> : error ? (
         error.reauthenticate ? (
           <StatusMessage tone="warning">
-            Your session expired, so your features couldn’t be read. <Link href="/login">Sign in again</Link> to see them.
+            Your session expired, so your features couldn’t be read.{" "}
+            <SessionReconnect onReconnected={() => void load()} /> to see them.
           </StatusMessage>
         ) : (
           <StatusMessage tone="warning" onRetry={() => void load()}>{error.message}</StatusMessage>
@@ -301,7 +308,12 @@ function FlagRow({ flag, busy, error, delivery, onWrite, onRevert }: {
         {error ? (
           <StatusMessage tone="warning" inline>
             {error.message}
-            {error.reauthenticate ? <> <Link href="/login">Sign in again</Link> to change it.</> : null}
+            {error.reauthenticate ? (
+              <>
+                {" "}
+                <SessionReconnect /> to change it.
+              </>
+            ) : null}
           </StatusMessage>
         ) : null}
         {delivery ? <StatusMessage tone="info" inline>{deliveryResultText(delivery)}</StatusMessage> : null}

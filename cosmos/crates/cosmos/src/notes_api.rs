@@ -34,10 +34,10 @@ use prost::Message as _;
 use serde::{Deserialize, Serialize};
 
 use crate::keydirectory::{KeyDirectoryError, SharedKeyDirectory};
-use crate::store::{EventFilter, NewNote, NoteRecord, NoteSource, Written};
+use crate::store::{NewNote, NoteRecord, NoteSource, Written};
 use crate::web_api::{
-    ApiState, DeletedDto, MAX_PAGE_SIZE, PAGE_SIDE_READ_CONCURRENCY, PageQuery, RequestPlane,
-    delete_failed, key_directory_miss, page_of, unavailable,
+    ApiState, DeletedDto, PAGE_SIDE_READ_CONCURRENCY, PageQuery, RequestPlane, delete_failed,
+    key_directory_miss, page_of, unavailable,
 };
 
 /// Mount the notes routes over the shared web state.
@@ -581,34 +581,10 @@ async fn delete_all_notes(
 
 /// Erase the principal's [`NOTE_EVENT_TYPES`] events. How many went.
 async fn delete_note_events(state: &ApiState, account: &str) -> Written<usize> {
-    let filter = EventFilter {
-        types: NOTE_EVENT_TYPES
-            .iter()
-            .map(|kind| (*kind).to_owned())
-            .collect(),
-        ..EventFilter::default()
-    };
-    let mut removed = 0;
-    loop {
-        let page = state
-            .store
-            .query_event_page(account, &filter, 0, MAX_PAGE_SIZE)
-            .await?;
-        let before = removed;
-        for event in page.records {
-            if state
-                .store
-                .delete_event(account, &event.event_identifier)
-                .await?
-            {
-                removed += 1;
-            }
-        }
-        // An empty page, or one whose rows were already gone, is the end.
-        if removed == before {
-            return Ok(removed);
-        }
-    }
+    state
+        .store
+        .delete_events_by_type(account, &NOTE_EVENT_TYPES)
+        .await
 }
 
 /// `DELETE /capture/notes/{uuid}`, one note, Center's per-note Forget.

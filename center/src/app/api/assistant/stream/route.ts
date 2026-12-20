@@ -1,4 +1,4 @@
-import { AUTH_ENABLED, isSameOriginRequest } from "@/server/auth";
+import { AUTH_ENABLED, AuthUnavailableError, isSameOriginRequest } from "@/server/auth";
 import {
   COSMOS_WEBAPI,
   COSMOS_WEBAPI_ENABLED,
@@ -6,7 +6,11 @@ import {
   webapiHeaders,
 } from "@/server/cosmos";
 import { logWarn } from "@/server/log";
+import { RequestBodyError, readBoundedText } from "@/server/requestBody";
 import { sessionExpiredResponse } from "@/server/routeErrors";
+
+const MAX_ASSISTANT_PROMPT_BYTES = 32 * 1024;
+const ASSISTANT_HEADERS_TIMEOUT_MS = Number(process.env.COSMOS_DEADLINE_MS ?? 15_000);
 
 /**
  * POST /api/assistant/stream, drive one assistant turn and stream every step as
@@ -28,25 +32,30 @@ export async function POST(request: Request) {
   if (!COSMOS_WEBAPI_ENABLED) {
     return Response.json({ error: "The assistant is not configured." }, { status: 503 });
   }
-  const body = await request.text();
+  let body: string;
+  try {
+    body = await readBoundedText(request, {
+      maxBytes: MAX_ASSISTANT_PROMPT_BYTES,
+      tooLargeMessage: "That assistant request is too large.",
+    });
+  } catch (error) {
+    if (error instanceof RequestBodyError) {
+      return Response.json({ error: error.message }, { status: error.status });
+    }
+    throw error;
+  }
 
-  // The turn runs, and is recorded, as whoever the other web reads run as: the
-  // wearer's Bearer, or the configured principal with its edge proof. Without it
-  // the backend has nobody to resolve and falls back to its demo principal, so
-  // a wearer saying "remember this" would be answered "Saved:" while the note
-  // landed in a partition their own /notes can never read.
-  //
-  // `webapiHeaders()` throws only the expiry. An identity that is merely ABSENT
-  // comes back empty, and is refused HERE when auth is on, the same 401 +
-  // `reauthenticate` an expiry gets, because forwarding it would run, and
-  // record, the turn under the backend's demo principal. Only a deployment with
-  // no Keycloak at all (local dev) has a genuinely anonymous caller, and it
-  // falls through.
   let identity: Record<string, string>;
   try {
     identity = await webapiHeaders();
   } catch (error) {
     if (error instanceof SessionExpiredError) return sessionExpiredResponse();
+    if (error instanceof AuthUnavailableError) {
+      return Response.json(
+        { error: error.message, authUnavailable: true },
+        { status: 503, headers: { "retry-after": "5" } },
+      );
+    }
     logWarn("assistant: could not resolve the caller's identity", error);
     identity = {};
   }
@@ -54,14 +63,24 @@ export async function POST(request: Request) {
     return Response.json({ error: "Not authenticated.", reauthenticate: true }, { status: 401 });
   }
 
-  const upstream = await fetch(`${COSMOS_WEBAPI}/assistant/stream`, {
-    method: "POST",
-    headers: { ...identity, "content-type": "application/json" },
-    body,
-    // Long turns stream for many seconds. Do not buffer or time out early.
-    // @ts-expect-error - Node fetch duplex for streaming request bodies
-    duplex: "half",
-  }).catch(() => null);
+  // Bound the wait for response headers without cutting off an active SSE turn,
+  // while propagating client disconnects so Cosmos stops executing cancelled turns.
+  const headerDeadline = new AbortController();
+  const timer = setTimeout(
+    () => headerDeadline.abort(new DOMException("assistant stream timed out", "TimeoutError")),
+    ASSISTANT_HEADERS_TIMEOUT_MS,
+  );
+  let upstream: Response | null;
+  try {
+    upstream = await fetch(`${COSMOS_WEBAPI}/assistant/stream`, {
+      method: "POST",
+      headers: { ...identity, "content-type": "application/json" },
+      body,
+      signal: AbortSignal.any([request.signal, headerDeadline.signal]),
+    }).catch(() => null);
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!upstream || !upstream.ok || !upstream.body) {
     await upstream?.body?.cancel().catch(() => undefined);

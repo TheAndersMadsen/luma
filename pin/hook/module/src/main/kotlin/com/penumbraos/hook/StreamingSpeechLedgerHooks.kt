@@ -209,7 +209,9 @@ object StreamingSpeechLedgerHooks {
             )
 
             fun generationFor(source: Any): AtomicLong =
-                generations.getOrPut(source) { AtomicLong(0) }
+                synchronized(generations) {
+                    generations.getOrPut(source) { AtomicLong(0) }
+                }
 
             fun armWatchdog(source: Any) {
                 val generation = generationFor(source)

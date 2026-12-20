@@ -10,8 +10,7 @@ import {
   setTokenCookies,
   signSession,
 } from "@/server/auth";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
+import { RequestBodyError, isPlainObject, readBoundedJson } from "@/server/requestBody";
 import {
   beginLoginAttempt,
   loginThrottle,
@@ -38,20 +37,21 @@ export async function POST(request: Request) {
   // Bounded before parsed, this is the one write an anonymous caller can
   // reach, so a huge body must be refused, not buffered, and must not count as
   // a login attempt either.
-  let body: { username?: string; password?: string };
+  let raw: unknown;
   try {
-    body = (await boundedJsonBody(request, {
+    raw = await readBoundedJson(request, {
       tooLargeMessage: "That sign-in attempt is too large.",
-    })) as { username?: string; password?: string };
+    });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return Response.json({ error: error.message }, { status: error.status });
     }
     throw error;
   }
 
-  const username = (body.username ?? "").trim();
-  const password = body.password ?? "";
+  const body = isPlainObject(raw) ? raw : {};
+  const username = typeof body.username === "string" ? body.username.trim() : "";
+  const password = typeof body.password === "string" ? body.password : "";
   if (!username || !password) {
     return Response.json({ error: "Enter your email and password." }, { status: 400 });
   }

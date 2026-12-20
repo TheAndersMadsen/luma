@@ -22,6 +22,7 @@ export interface SettingsRoute {
   readonly scope: SettingsScope;
   readonly testid: string;
   readonly matchChildren?: boolean;
+  readonly matchPaths?: readonly string[];
   readonly keywords?: readonly string[];
   readonly operatorOnly?: boolean;
 }
@@ -59,6 +60,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         title: "My Ai Pin",
         label: "My Ai Pin",
         href: "/settings/account/devices",
+        matchPaths: ["/settings/pin"],
         description: "Battery, connection, paired Pins, and lost mode.",
         scope: "cloud",
         testid: "menu-my-devices-link",
@@ -275,7 +277,11 @@ const FLOW_PANES: Readonly<Record<string, SettingsPaneInfo>> = {
 };
 
 export function routeIsActive(pathname: string, route: SettingsRoute): boolean {
-  return pathname === route.href || Boolean(route.matchChildren && pathname.startsWith(`${route.href}/`));
+  return (
+    pathname === route.href ||
+    Boolean(route.matchPaths?.includes(pathname)) ||
+    Boolean(route.matchChildren && pathname.startsWith(`${route.href}/`))
+  );
 }
 
 export function resolveSettingsPane(pathname: string): SettingsPaneInfo {

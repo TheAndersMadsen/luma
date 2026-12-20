@@ -1503,6 +1503,10 @@ pub trait Store: Send + Sync + 'static {
     /// The wearer's vote on the event and the reasoning saved for it go with it.
     async fn delete_event(&self, principal: &str, event_identifier: &str) -> Written<bool>;
 
+    /// Delete every event for `principal` whose `event_type` is in `event_types`,
+    /// along with its feedback votes and saved assistant traces, in one pass.
+    async fn delete_events_by_type(&self, principal: &str, event_types: &[&str]) -> Written<usize>;
+
     /// One page of the events [`EventFilter`] selects, in its order, with the
     /// full match count. Same window semantics as [`Store::memory_page`]. This
     /// is what the My Data domains page through instead of reading a whole
@@ -1990,6 +1994,7 @@ pub fn build_memory(new: NewMemory, numeric_id: i64) -> MemoryRecord {
     let mut next = numeric_id;
     for index in 0..burst_count as i64 {
         next += 1;
+        let burst_id = next;
         let burst_uuid = Uuid::new_v4().to_string();
         let mut files = Vec::with_capacity(per_burst as usize);
         for file_index in 0..per_burst as i64 {
@@ -2010,7 +2015,7 @@ pub fn build_memory(new: NewMemory, numeric_id: i64) -> MemoryRecord {
             });
         }
         burst_records.push(BurstRecord {
-            id: next,
+            id: burst_id,
             index,
             uuid: burst_uuid,
             files,
@@ -2094,7 +2099,7 @@ impl Store for MemoryStore {
                 .encrypted_contacts_versions
                 .get(index)
                 .copied()
-                .unwrap_or_default();
+                .unwrap_or(1);
             match book
                 .encrypted
                 .iter_mut()
@@ -2224,8 +2229,10 @@ impl Store for MemoryStore {
         let numeric_id = book.allocate();
         // At least one burst with one file, so the device always has somewhere
         // to upload. A zero-slot response is what stranded the capture before.
-        let burst_count = bursts.max(1);
-        let per_burst = files_per_burst.max(1);
+        // Clamped to the same ceiling as `build_memory` so MemoryStore and
+        // PostgresStore agree on oversized counts.
+        let burst_count = bursts.clamp(1, MAX_BURSTS);
+        let per_burst = files_per_burst.clamp(1, MAX_FILES_PER_BURST);
         let uuid = uuid::Uuid::new_v4().to_string();
 
         let mut burst_records = Vec::with_capacity(burst_count as usize);
@@ -2942,6 +2949,38 @@ impl Store for MemoryStore {
         drop(guard);
         self.persist();
         Ok(true)
+    }
+
+    async fn delete_events_by_type(&self, principal: &str, event_types: &[&str]) -> Written<usize> {
+        if event_types.is_empty() {
+            return Ok(0);
+        }
+        let mut guard = self.captures.lock().expect("capture store poisoned");
+        let Some(book) = guard.get_mut(principal) else {
+            return Ok(0);
+        };
+        let mut removed_ids = std::collections::HashSet::new();
+        book.events.retain(|event| {
+            if event_types.contains(&event.event_type.as_str()) {
+                removed_ids.insert(event.event_identifier.clone());
+                false
+            } else {
+                true
+            }
+        });
+        let removed = removed_ids.len();
+        if removed > 0 {
+            book.feedback.retain(|id, _| !removed_ids.contains(id));
+            book.traces.retain(|_, trace| {
+                trace
+                    .event_identifier
+                    .as_deref()
+                    .is_none_or(|id| !removed_ids.contains(id))
+            });
+            drop(guard);
+            self.persist();
+        }
+        Ok(removed)
     }
 
     async fn query_event_page(

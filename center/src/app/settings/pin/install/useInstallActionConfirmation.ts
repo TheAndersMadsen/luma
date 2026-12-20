@@ -353,11 +353,15 @@ export function createDialogForAction(options: {
       action: options.action,
       title: "Remove conflicting apps first?",
       body: "This Pin has apps from another Ai Pin project. Center removes them, then continues.",
-      choices: bootstrapRecovery
+      choices: bootstrapRecovery || foreignApps
         ? [
             {
               action: "fix-conflicts-and-bootstrap-recovery",
-              label: firstInstall ? "Remove and install" : "Remove and recover",
+              label: firstInstall
+                ? "Remove and install"
+                : foreignApps
+                  ? "Remove, replace, and install"
+                  : "Remove and recover",
               tone: "primary",
               recommended: true,
             },
@@ -447,7 +451,11 @@ export function useInstallActionConfirmation(options: {
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   const [confirmedUnsupportedSessionKey, setConfirmedUnsupportedSessionKey] =
     useState<string | null>(null);
-  const [dialog, setDialog] = useState<InstallConfirmationDialog | null>(null);
+  const [dialogState, setDialogState] = useState<{
+    readonly dialog: InstallConfirmationDialog;
+    readonly sessionKey: string | null;
+    readonly inspection: InstallControllerState["inspection"];
+  } | null>(null);
 
   const currentSessionKey = useMemo(
     () => buildConnectionSessionKey(state.connection),
@@ -458,9 +466,21 @@ export function useInstallActionConfirmation(options: {
     confirmedUnsupportedSessionKey === currentSessionKey;
 
   const effectiveDialog = useMemo(() => {
-    if (!dialog) {
+    if (!dialogState) {
       return null;
     }
+
+    // Bind the confirmation modal to the exact connected Pin and inspection
+    // snapshot whose warnings were shown: a device swap or fresh inspection
+    // must dismiss the stale dialog instead of running its choice blindly.
+    if (
+      dialogState.sessionKey !== currentSessionKey ||
+      dialogState.inspection !== state.inspection
+    ) {
+      return null;
+    }
+
+    const { dialog } = dialogState;
 
     if (
       dialog.action === "primary" &&
@@ -500,7 +520,9 @@ export function useInstallActionConfirmation(options: {
     commands.removeUnrecognized.visible,
     commands.uninstall.disabled,
     commands.uninstall.visible,
-    dialog,
+    currentSessionKey,
+    dialogState,
+    state.inspection,
   ]);
 
   const executeAction = useCallback(
@@ -615,7 +637,11 @@ export function useInstallActionConfirmation(options: {
     });
 
     if (nextDialog) {
-      setDialog(nextDialog);
+      setDialogState({
+        dialog: nextDialog,
+        sessionKey: currentSessionKey,
+        inspection: state.inspection,
+      });
       return;
     }
 
@@ -623,6 +649,7 @@ export function useInstallActionConfirmation(options: {
   }, [
     commands.primaryAction.disabled,
     commands.primaryAction.visible,
+    currentSessionKey,
     executeAction,
     riskAcknowledged,
     state,
@@ -642,7 +669,11 @@ export function useInstallActionConfirmation(options: {
     });
 
     if (nextDialog) {
-      setDialog(nextDialog);
+      setDialogState({
+        dialog: nextDialog,
+        sessionKey: currentSessionKey,
+        inspection: state.inspection,
+      });
       return;
     }
 
@@ -650,6 +681,7 @@ export function useInstallActionConfirmation(options: {
   }, [
     commands.uninstall.disabled,
     commands.uninstall.visible,
+    currentSessionKey,
     executeAction,
     riskAcknowledged,
     state,
@@ -672,7 +704,11 @@ export function useInstallActionConfirmation(options: {
     });
 
     if (nextDialog) {
-      setDialog(nextDialog);
+      setDialogState({
+        dialog: nextDialog,
+        sessionKey: currentSessionKey,
+        inspection: state.inspection,
+      });
       return;
     }
 
@@ -680,6 +716,7 @@ export function useInstallActionConfirmation(options: {
   }, [
     commands.removeConflicts.disabled,
     commands.removeConflicts.visible,
+    currentSessionKey,
     executeAction,
     riskAcknowledged,
     state,
@@ -702,7 +739,11 @@ export function useInstallActionConfirmation(options: {
     });
 
     if (nextDialog) {
-      setDialog(nextDialog);
+      setDialogState({
+        dialog: nextDialog,
+        sessionKey: currentSessionKey,
+        inspection: state.inspection,
+      });
       return;
     }
 
@@ -710,6 +751,7 @@ export function useInstallActionConfirmation(options: {
   }, [
     commands.removeUnrecognized.disabled,
     commands.removeUnrecognized.visible,
+    currentSessionKey,
     executeAction,
     riskAcknowledged,
     state,
@@ -717,7 +759,7 @@ export function useInstallActionConfirmation(options: {
   ]);
 
   const dismissDialog = useCallback(() => {
-    setDialog(null);
+    setDialogState(null);
   }, []);
 
   const confirmDialog = useCallback(
@@ -731,7 +773,8 @@ export function useInstallActionConfirmation(options: {
       }
 
       const activeDialog = effectiveDialog;
-      setDialog(null);
+      const dialogSessionKey = dialogState?.sessionKey ?? currentSessionKey;
+      setDialogState(null);
 
       if (
         activeDialog.requirements.some(
@@ -745,14 +788,14 @@ export function useInstallActionConfirmation(options: {
         activeDialog.requirements.some(
           (requirement) => requirement.kind === "unsupported-device",
         ) &&
-        currentSessionKey
+        dialogSessionKey
       ) {
-        setConfirmedUnsupportedSessionKey(currentSessionKey);
+        setConfirmedUnsupportedSessionKey(dialogSessionKey);
       }
 
       await executeAction(action);
     },
-    [currentSessionKey, effectiveDialog, executeAction],
+    [currentSessionKey, dialogState, effectiveDialog, executeAction],
   );
 
   return {

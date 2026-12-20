@@ -16,27 +16,31 @@ export interface PublicRateLimit {
 
 const buckets = new Map<string, Bucket>();
 
+const OVERFLOW_BUCKET_KEY = "__overflow__";
+
 /** A bounded per-process quota for the two anonymous discovery API calls. */
 export function consumePublicApiQuota(key: string, now = Date.now()): PublicRateLimit {
   const windowMs = PUBLIC_API_WINDOW_SECONDS * 1_000;
-  const existing = buckets.get(key);
+  let targetKey = key;
+  if (!buckets.has(key) && buckets.size >= MAX_TRACKED_CLIENTS) {
+    for (const [client, candidate] of buckets) {
+      if (now - candidate.startedAt >= windowMs) buckets.delete(client);
+    }
+    // Never evict an unexpired client bucket: spilling overflow clients into a
+    // shared bucket keeps memory bounded without letting spoofed keys reset an
+    // active client's rate-limit window.
+    if (buckets.size >= MAX_TRACKED_CLIENTS) {
+      targetKey = OVERFLOW_BUCKET_KEY;
+    }
+  }
+
+  const existing = buckets.get(targetKey);
   const bucket = !existing || now - existing.startedAt >= windowMs
     ? { startedAt: now, used: 0 }
     : existing;
   const allowed = bucket.used < PUBLIC_API_QUOTA;
   const used = allowed ? bucket.used + 1 : bucket.used;
-  buckets.set(key, { startedAt: bucket.startedAt, used });
-
-  if (buckets.size > MAX_TRACKED_CLIENTS) {
-    for (const [client, candidate] of buckets) {
-      if (now - candidate.startedAt >= windowMs) buckets.delete(client);
-    }
-    while (buckets.size > MAX_TRACKED_CLIENTS) {
-      const oldest = buckets.keys().next();
-      if (oldest.done) break;
-      buckets.delete(oldest.value);
-    }
-  }
+  buckets.set(targetKey, { startedAt: bucket.startedAt, used });
 
   return {
     allowed,

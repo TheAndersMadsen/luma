@@ -89,6 +89,20 @@ where
         None => auth,
     };
 
+    // Configure the workload's store once before mounting the gRPC layers so
+    // `DeviceBlockLayer` and the workload's own services share one connection
+    // pool instead of opening a second pool (and re-running migrations) on the
+    // first live Pin RPC. `Connectivity` serves health only and needs no store.
+    let workload_store = if config.identity.workload() == cosmos_core::Workload::Connectivity {
+        None
+    } else {
+        Some(crate::store::configured().await)
+    };
+    let device_block_layer = match &workload_store {
+        Some(store) => services::device_block::DeviceBlockLayer::with_store(store.clone()),
+        None => services::device_block::DeviceBlockLayer::default(),
+    };
+
     let mut grpc_builder = Server::builder()
         .timeout(config.limits.request_timeout)
         .concurrency_limit_per_connection(config.limits.grpc_max_concurrent_streams as usize)
@@ -114,7 +128,7 @@ where
         )))
         // Inside the front door on purpose: lost-device block mode answers an
         // AUTHENTICATED device, so it reads the principal `AuthLayer` resolved.
-        .layer(services::device_block::DeviceBlockLayer);
+        .layer(device_block_layer);
 
     // The standard gRPC health service is always registered. Application
     // services are added per workload below. The implemented feature-flags
@@ -142,12 +156,12 @@ where
                 "1" | "true" | "yes"
             )
         });
-    // Configure the AI-bus store once and hand the SAME handle to both planes:
+    // Reuse the workload's shared store for both planes of the AI-bus workload:
     // device-facing gRPC writes and the authenticated Center REST reads/deletes.
     // Constructing the HTTP demo backend independently used MemoryStore even in
     // a PostgreSQL deployment, splitting one wearer's data into two stores.
     let ai_bus_store = if config.identity.workload() == cosmos_core::Workload::AiBus {
-        Some(crate::store::configured().await)
+        workload_store.clone()
     } else {
         None
     };
@@ -214,17 +228,16 @@ where
             // Each account's Settings → Features choices live in the shared store,
             // where the web plane writes them.
             let authenticator = attach_web(auth::RequestAuthenticator::new(config.auth.clone()));
+            let store = workload_store.expect("feature-flags workload configures its shared store");
             grpc_router = grpc_router.add_service(services::feature_flags(
                 authenticator,
                 &config.limits,
-                crate::store::configured().await,
+                store,
             ));
         }
         cosmos_core::Workload::Provisioning => {
-            grpc_router = grpc_router.add_service(services::provisioning(
-                &config.limits,
-                crate::store::configured().await,
-            ));
+            let store = workload_store.expect("provisioning workload configures its shared store");
+            grpc_router = grpc_router.add_service(services::provisioning(&config.limits, store));
         }
         cosmos_core::Workload::Account => {
             use cosmos_protocol::account::{
@@ -237,7 +250,7 @@ where
             // three services share one principal-keyed store and the auth seam that
             // supplies the storage key.
             let authenticator = attach_web(auth::RequestAuthenticator::new(config.auth.clone()));
-            let store = crate::store::configured().await;
+            let store = workload_store.expect("account workload configures its shared store");
             grpc_router = grpc_router
                 .add_service(
                     FoodPreferencesServiceServer::new(services::account::FoodPreferences::new(
@@ -270,7 +283,7 @@ where
             // back, so the handler gets this workload's principal-keyed store and
             // the auth seam that supplies the storage key.
             let authenticator = attach_web(auth::RequestAuthenticator::new(config.auth.clone()));
-            let store = crate::store::configured().await;
+            let store = workload_store.expect("contacts workload configures its shared store");
             grpc_router = grpc_router.add_service(
                 ContactsRpcServiceServer::new(
                     services::contacts::Contacts::new(authenticator, store)
@@ -290,7 +303,8 @@ where
         cosmos_core::Workload::NotableEvents => {
             // Notable events are per-wearer and must survive a factory reset,
             // restoring that history is the whole point of this service.
-            let events_store = crate::store::configured().await;
+            let events_store =
+                workload_store.expect("notable-events workload configures its shared store");
             use cosmos_protocol::events::{
                 device_events_history_service_server::DeviceEventsHistoryServiceServer,
                 events_ingest_service_server::EventsIngestServiceServer,

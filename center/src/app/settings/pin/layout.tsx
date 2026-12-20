@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
+import { PUBLIC_SITE_NAME } from "@/lib/public-site";
 import { PinDeviceProvider } from "./PinDeviceProvider";
 import { PinServiceLostBanner } from "./_lib/PaneShell";
 
 export const metadata: Metadata = {
-  title: "Connect your Pin",
+  title: {
+    default: `Connect your Pin | ${PUBLIC_SITE_NAME}`,
+    template: `%s | ${PUBLIC_SITE_NAME}`,
+  },
 };
 
 /**
