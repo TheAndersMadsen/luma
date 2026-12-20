@@ -228,12 +228,42 @@ export default function PinEsimPane() {
     void loadEsimState({ showLoading: true });
   }, [loadEsimState]);
 
-  const finishPendingOperation = useCallback(async () => {
-    operationResolvedRef.current = true;
-    setPendingAction(null);
-    setRenaming(null);
-    await loadEsimState();
-  }, [loadEsimState]);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const appendEventUnique = useCallback((event: EsimEvent) => {
+    setEvents((current) => {
+      const duplicate = current.some(
+        (existing) =>
+          existing.request_id === event.request_id &&
+          existing.type === event.type &&
+          existing.timestamp_ms === event.timestamp_ms,
+      );
+      if (duplicate) return current;
+      return [event, ...current].slice(0, EVENT_HISTORY);
+    });
+  }, []);
+
+  const finishPendingOperation = useCallback(
+    async (requestId?: string) => {
+      if (requestId && pendingActionRef.current?.requestId !== requestId) {
+        return;
+      }
+      if (operationResolvedRef.current) {
+        return;
+      }
+      operationResolvedRef.current = true;
+      setPendingAction(null);
+      setRenaming(null);
+      await loadEsimState();
+    },
+    [loadEsimState],
+  );
 
   // The device's own event stream. Reconnects for as long as this pane is
   // mounted, because an eSIM download can outlive several stream drops.
@@ -288,13 +318,11 @@ export default function PinEsimPane() {
                     Boolean(pendingActionRef.current?.requestId) &&
                     event.request_id === pendingActionRef.current?.requestId;
                   if (event.type !== "esim.heartbeat") {
-                    setEvents((current) =>
-                      [event, ...current].slice(0, EVENT_HISTORY),
-                    );
+                    appendEventUnique(event);
                     if (isCurrentOperationEvent) setLatestOperationEvent(event);
                   }
                   if (isCurrentOperationEvent && isTerminalEsimEvent(event)) {
-                    void finishPendingOperation();
+                    void finishPendingOperation(event.request_id);
                   }
                 } catch {
                   // A truncated line is not worth a user-visible error, and its
@@ -326,28 +354,36 @@ export default function PinEsimPane() {
       cancelled = true;
       activeController?.abort();
     };
-  }, [usbClient, finishPendingOperation]);
+  }, [usbClient, appendEventUnique, finishPendingOperation]);
 
   const pollRequestUntilTerminal = useCallback(
     async (requestId: string) => {
       if (!usbClient) return;
 
+      const isActivePoll = () =>
+        mountedRef.current &&
+        !operationResolvedRef.current &&
+        pendingActionRef.current?.requestId === requestId;
+
       for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
+        if (!isActivePoll()) return;
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        if (!isActivePoll()) return;
         try {
           const request = await usbClient.getEsimRequest(requestId);
+          if (!isActivePoll()) return;
           const latest =
             request.final_event ?? request.events[request.events.length - 1] ?? null;
           if (latest) setLatestOperationEvent(latest);
           if (request.final_event) {
-            const finalEvent = request.final_event;
-            setEvents((current) => [finalEvent, ...current].slice(0, EVENT_HISTORY));
+            appendEventUnique(request.final_event);
           }
           if (request.status === "completed" || request.status === "error") {
-            await finishPendingOperation();
+            await finishPendingOperation(requestId);
             return;
           }
         } catch (error) {
+          if (!isActivePoll()) return;
           logWarn(SCOPE, "Failed to poll eSIM request", { error, requestId });
         }
       }
@@ -356,20 +392,19 @@ export default function PinEsimPane() {
       // Release the pane instead of spinning behind the modal forever: the
       // request stays open on the Pin, and Refresh with Recent eSIM activity
       // is the honest way to find out what it decided.
-      if (
-        !operationResolvedRef.current &&
-        pendingActionRef.current?.requestId === requestId
-      ) {
+      if (isActivePoll()) {
         operationResolvedRef.current = true;
         setPendingAction(null);
         setRenaming(null);
         await loadEsimState();
-        setActionError(
-          "The Pin hasn’t reported a result for this eSIM request yet. It may still finish on its own; use Refresh and Recent eSIM activity to check.",
-        );
+        if (mountedRef.current) {
+          setActionError(
+            "The Pin hasn’t reported a result for this eSIM request yet. It may still finish on its own; use Refresh and Recent eSIM activity to check.",
+          );
+        }
       }
     },
-    [usbClient, finishPendingOperation, loadEsimState],
+    [usbClient, appendEventUnique, finishPendingOperation, loadEsimState],
   );
 
   async function runProfileMutation(

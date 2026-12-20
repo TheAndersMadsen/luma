@@ -435,6 +435,13 @@ export async function refreshTokens(
   const promise = exchangeRefreshToken(refreshToken);
   const entry = { promise, expiresAt: now + REFRESH_REUSE_WINDOW_MS };
   refreshFlights.set(refreshToken, entry);
+  // Drop rejected flights immediately so a brief Keycloak outage does not
+  // poison retries for the remainder of the reuse window.
+  promise.catch(() => {
+    if (refreshFlights.get(refreshToken) === entry) {
+      refreshFlights.delete(refreshToken);
+    }
+  });
   setTimeout(() => {
     if (refreshFlights.get(refreshToken) === entry) {
       refreshFlights.delete(refreshToken);
@@ -513,9 +520,12 @@ export function sessionFromTokens(tokens: CosmosTokens): Session | null {
 export async function renewBrowserSession(cookie: string | undefined) {
   const previous = await openTokens(cookie);
   if (!previous) return null;
-  const tokens = await refreshTokens(previous.refreshToken);
-  if (!tokens) return null;
-  tokens.idToken ??= previous.idToken;
+  const refreshed = await refreshTokens(previous.refreshToken);
+  if (!refreshed) return null;
+  // Clone instead of mutating the shared cached flight object in place.
+  const tokens: CosmosTokens = refreshed.idToken
+    ? refreshed
+    : { ...refreshed, idToken: previous.idToken };
   const session = sessionFromTokens(tokens);
   if (!session || session.sub !== sessionFromTokens(previous)?.sub) return null;
   return { session, tokens };

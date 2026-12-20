@@ -808,7 +808,14 @@ function derivePasscode(facts: PinSetupFacts): DraftStep {
       next: "Choose four digits. Your Pin asks for them during its own setup and then uses them to unlock.",
     };
   }
-  if (activation.state !== "active") {
+  const activationReadyForPinSetup =
+    activation.state === "active" &&
+    activation.edgeIpv4 !== null &&
+    activation.expectedEdgeState === "available" &&
+    activation.expectedEdgeIpv4 === activation.edgeIpv4 &&
+    facts.cloud.state === "live" &&
+    facts.cloud.connectedPinPaired === true;
+  if (!activationReadyForPinSetup) {
     return {
       status: "blocked",
       summary: "Your passcode is set. Your Pin asks for it after it connects to your Luma.",
