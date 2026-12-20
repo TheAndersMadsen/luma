@@ -5,7 +5,7 @@ import { PinServiceLostBanner } from "./_lib/PaneShell";
 
 export const metadata: Metadata = {
   title: {
-    default: `Connect your Pin | ${PUBLIC_SITE_NAME}`,
+    default: "Connect your Pin",
     template: `%s | ${PUBLIC_SITE_NAME}`,
   },
 };
