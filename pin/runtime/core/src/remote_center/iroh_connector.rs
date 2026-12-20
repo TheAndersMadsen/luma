@@ -11,9 +11,10 @@
 //! - Requests are validated by policy::authorize before dispatch
 //! - Center assets and approved API responses flow over the QUIC tunnel
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -21,7 +22,8 @@ use base64::Engine as _;
 use iroh::{Endpoint, EndpointId, SecretKey};
 use iroh_tickets::endpoint::EndpointTicket;
 use serde::{Deserialize, Serialize};
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, Semaphore};
+use tokio::task::JoinSet;
 use tower::ServiceExt as _;
 use tracing::{error, info, warn};
 
@@ -35,30 +37,46 @@ use super::policy::{
 /// operator's session, so a few thousand recent requests is ample headroom.
 const LEDGER_CAPACITY: usize = 4_096;
 const REMOTE_PROTOCOL: &str = "penumbra-remote-center-v1";
+/// Cap concurrent bidi request streams per peer connection so a runaway client
+/// cannot spawn unbounded tasks or exhaust Pin memory.
+const MAX_CONCURRENT_STREAMS_PER_CONNECTION: usize = 16;
 
 /// Load a 32-byte iroh secret key from `path`, or generate one and persist it
-/// (owner-only) so the Pin keeps a stable `EndpointId` across restarts. The key
-/// is the Pin's remote-Center identity, so it is treated like a credential.
+/// (owner-only, created atomically with mode 0600) so the Pin keeps a stable
+/// `EndpointId` across restarts. Fail closed on a corrupt key file rather than
+/// silently rotating the Pin's identity.
 fn load_or_create_secret_key(
     path: &Path,
 ) -> Result<SecretKey, Box<dyn std::error::Error + Send + Sync>> {
-    if let Ok(bytes) = std::fs::read(path) {
-        if let Ok(key) = <[u8; 32]>::try_from(bytes.as_slice()) {
-            return Ok(SecretKey::from_bytes(&key));
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let key = <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "iroh secret key file is not 32 bytes",
+                )
+            })?;
+            Ok(SecretKey::from_bytes(&key))
         }
-        warn!("iroh: secret key file has an unexpected length; regenerating");
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let secret_key = SecretKey::generate();
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                options.mode(0o600);
+            }
+            let mut file = options.open(path)?;
+            file.write_all(&secret_key.to_bytes())?;
+            file.sync_all()?;
+            Ok(secret_key)
+        }
+        Err(error) => Err(error.into()),
     }
-    let secret_key = SecretKey::generate();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, secret_key.to_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(secret_key)
 }
 
 /// Configuration for the iroh connector.
@@ -272,11 +290,19 @@ async fn handle_connection(
         "accepted iroh connection from Mac helper"
     );
 
+    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_STREAMS_PER_CONNECTION));
+    let mut streams = JoinSet::new();
+
     loop {
+        while streams.try_join_next().is_some() {}
         match connection.accept_bi().await {
             Ok((mut send, mut recv)) => {
+                let Ok(permit) = semaphore.clone().acquire_owned().await else {
+                    break;
+                };
                 let state = Arc::clone(&state);
-                tokio::spawn(async move {
+                streams.spawn(async move {
+                    let _permit = permit;
                     if let Err(e) = handle_request_stream(&mut send, &mut recv, state).await {
                         error!(error = %e, "failed to handle request stream");
                     }
@@ -293,6 +319,7 @@ async fn handle_connection(
         }
     }
 
+    streams.shutdown().await;
     Ok(())
 }
 
@@ -301,6 +328,8 @@ async fn handle_request_stream(
     recv: &mut iroh::endpoint::RecvStream,
     state: Arc<IrohConnectorState>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let request_timeout = Duration::from_millis(state.config.request_timeout_ms.max(1));
+
     loop {
         // Read request length (4 bytes, big-endian)
         let mut len_buf = [0u8; 4];
@@ -317,10 +346,16 @@ async fn handle_request_stream(
             break;
         }
 
-        // Read request JSON
+        // Read request JSON within the configured per-request budget so a
+        // stalled half-frame cannot hold a stream permit forever.
         let mut request_buf = vec![0u8; len];
-        if recv.read_exact(&mut request_buf).await.is_err() {
-            break;
+        match tokio::time::timeout(request_timeout, recv.read_exact(&mut request_buf)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => break,
+            Err(_) => {
+                warn!("iroh request body read timed out");
+                break;
+            }
         }
 
         let request: RemoteRequest = match serde_json::from_slice(&request_buf) {
@@ -495,14 +530,56 @@ async fn handle_request_stream(
         }
         let http_request = request_builder.body(Body::from(dispatch.body))?;
 
-        let http_response = router.oneshot(http_request).await?;
-        let status = http_response.status().as_u16();
-        let content_type = http_response
-            .headers()
-            .get(axum::http::header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
-        let body_bytes = axum::body::to_bytes(http_response.into_body(), 8 * 1024 * 1024).await?;
+        let dispatch_result = tokio::time::timeout(request_timeout, async {
+            let http_response = router.oneshot(http_request).await?;
+            let status = http_response.status().as_u16();
+            let content_type = http_response
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            let body_bytes =
+                axum::body::to_bytes(http_response.into_body(), 8 * 1024 * 1024).await?;
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>((status, content_type, body_bytes))
+        })
+        .await;
+        let (status, content_type, body_bytes) = match dispatch_result {
+            Ok(Ok(parts)) => parts,
+            Ok(Err(err)) => {
+                let mut ledger = state.ledger.lock().await;
+                let _ = ledger.record_completion(
+                    &reservation,
+                    CompletionState::Indeterminate,
+                    dispatch_now_ms,
+                );
+                drop(ledger);
+                return Err(err);
+            }
+            Err(_) => {
+                warn!(
+                    timeout_ms = state.config.request_timeout_ms,
+                    "iroh local router dispatch timed out"
+                );
+                let mut ledger = state.ledger.lock().await;
+                let _ = ledger.record_completion(
+                    &reservation,
+                    CompletionState::Indeterminate,
+                    dispatch_now_ms,
+                );
+                drop(ledger);
+                let _ = tokio::time::timeout(
+                    request_timeout,
+                    send_error_response(
+                        send,
+                        Some(&request),
+                        StatusCode::GATEWAY_TIMEOUT,
+                        "request timed out",
+                    ),
+                )
+                .await;
+                continue;
+            }
+        };
         let body_base64 = base64::engine::general_purpose::STANDARD.encode(&body_bytes);
 
         // Record the terminal metadata state (content-free) so a duplicate can
@@ -511,16 +588,27 @@ async fn handle_request_stream(
         let _ = ledger.record_completion(&reservation, CompletionState::Completed, now_ms);
         drop(ledger);
 
-        send_response(
-            send,
-            &request.protocol,
-            &request.request_id,
-            request.generation,
-            status,
-            content_type,
-            Some(body_base64),
+        match tokio::time::timeout(
+            request_timeout,
+            send_response(
+                send,
+                &request.protocol,
+                &request.request_id,
+                request.generation,
+                status,
+                content_type,
+                Some(body_base64),
+            ),
         )
-        .await?;
+        .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => return Err(err),
+            Err(_) => {
+                warn!("iroh response write timed out");
+                break;
+            }
+        }
     }
 
     Ok(())

@@ -162,7 +162,7 @@ internal object CosmosRemoteTransport {
     fun installNetworkDnsResolver() {
         if (!networkDnsInstalled.compareAndSet(false, true)) return
         try {
-            HookUtils.hookMethodBefore(
+            val hooked = HookUtils.hookMethodBefore(
                 Network::class.java,
                 "getAllByName",
                 arrayOf(String::class.java),
@@ -177,6 +177,9 @@ internal object CosmosRemoteTransport {
                     TAG,
                     "  Remote Cosmos per-network DNS override applied for an allowlisted host",
                 )
+            }
+            if (!hooked) {
+                networkDnsInstalled.set(false)
             }
         } catch (error: Throwable) {
             networkDnsInstalled.set(false)

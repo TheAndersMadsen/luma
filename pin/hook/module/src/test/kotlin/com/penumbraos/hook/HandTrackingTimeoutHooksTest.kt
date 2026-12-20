@@ -543,12 +543,18 @@ class HandTrackingTimeoutHooksTest {
         val source = sourceFile(
             "src/main/kotlin/com/penumbraos/hook/HandTrackingTimeoutHooks.kt",
         ).readText()
+        val symbols = source
+            .substringAfter("private fun loadManagerSymbols(")
+            .substringBefore("private fun hookApplicationContext(")
         val observation = source
             .substringAfter("private fun isActualHandTrackingRunning(")
             .substringBefore("private fun isActiveHold()")
 
-        assertTrue(observation.contains("getDeclaredMethod(\"isValid\")"))
-        assertTrue(observation.contains("getDeclaredMethod(\"isRunning\")"))
+        assertTrue(symbols.contains("getDeclaredMethod(\"isValid\")"))
+        assertTrue(symbols.contains("getDeclaredMethod(\"isRunning\")"))
+        assertFalse(symbols.contains("getDeclaredMethod(\"start\")"))
+        assertTrue(observation.contains("handTrackingIsValidMethod.invoke("))
+        assertTrue(observation.contains("handTrackingIsRunningMethod.invoke("))
         assertTrue(observation.contains("isConfirmedHandTrackingRunning(running)"))
         assertFalse(observation.contains("getDeclaredMethod(\"start\")"))
         assertFalse(source.contains("isHandTrackingRunningField"))

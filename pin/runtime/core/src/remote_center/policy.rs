@@ -18,7 +18,7 @@ pub const MAX_ASSET_PATH_BYTES: usize = 256;
 pub const MAX_HEADER_COUNT: usize = 32;
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
 pub const MAX_SPOTIFY_SEARCH_QUERY_BYTES: usize = 256;
-pub const MAX_SPOTIFY_SETTINGS_BODY_BYTES: u64 = 512;
+pub const MAX_SPOTIFY_SETTINGS_BODY_BYTES: u64 = 1024;
 pub const MAX_MUSIC_EGRESS_BODY_BYTES: u64 = 1024 * 1024;
 pub const MAX_REQUEST_AGE_MS: u64 = 2 * 60 * 1_000;
 pub const MAX_REQUEST_LIFETIME_MS: u64 = 5 * 60 * 1_000;
@@ -1751,6 +1751,12 @@ mod tests {
             PolicyError::InvalidContentType
         );
         settings.content_type = Some("application/json");
+        settings.body_bytes = MAX_SPOTIFY_SETTINGS_BODY_BYTES;
+        settings.declared_body_bytes = Some(settings.body_bytes);
+        assert!(
+            authorize(&settings, &manage_policy).is_ok(),
+            "exact Spotify settings ceiling must be accepted"
+        );
         settings.body_bytes = MAX_SPOTIFY_SETTINGS_BODY_BYTES + 1;
         settings.declared_body_bytes = Some(settings.body_bytes);
         assert_eq!(

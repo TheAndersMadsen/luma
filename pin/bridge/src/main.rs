@@ -883,6 +883,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         generation: args.generation,
     });
 
+    let shutdown_state = Arc::clone(&state);
+
     // Every request proxies to the Pin except the local status route. Using a
     // fallback (rather than a wildcard route) also catches the bare `/` path.
     let app = Router::new()
@@ -904,13 +906,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    // Explicitly close the QUIC endpoint so the Pin observes a clean close
+    // rather than waiting out an idle timeout on container stop/restart.
+    shutdown_state.endpoint.close().await;
+
     Ok(())
 }
 
 async fn shutdown_signal() {
-    tokio::signal::ctrl_c()
-        .await
-        .expect("failed to install CTRL+C handler");
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install CTRL+C handler");
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
     info!("shutting down");
 }
 

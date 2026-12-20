@@ -189,21 +189,24 @@ function policyTests(environment = testProcessEnvironment(), options = {}) {
   );
   const parallelTests = plan.parallel.map((name) => path.join(acceptance, name));
   if (parallelTests.length > 0) {
-    // A fresh process avoids Bun's cumulative isolated-global worker hang
-    // (oven-sh/bun#32251). A whole-process deadline also bounds synchronous code.
-    info(`[implemented] running ${parallelTests.length} platform test files in separate Bun processes.`);
-    for (const file of parallelTests) {
-      timedRun(`platform ${path.basename(file)}`, 'bun', policyTestArguments([file], 1), {
-        env: environment, timeout: 180000, killSignal: 'SIGKILL',
-      });
-    }
+    // A fresh process per file avoids Bun's cumulative isolated-global worker
+    // hang (oven-sh/bun#32251), while running up to `policyTestConcurrency()`
+    // files concurrently under a 180s whole-process timeout per file.
+    const concurrency = policyTestConcurrency();
+    info(`[implemented] running ${parallelTests.length} platform test files across ${concurrency} separate Bun worker(s).`);
+    timedRun(
+      `platform parallel pool (${parallelTests.length} files)`,
+      process.execPath,
+      [path.join(__dirname, 'run-test-pool.js'), '--concurrency', String(concurrency), ...parallelTests],
+      { env: environment },
+    );
   }
   // fresh-install observes repository cleanliness, so keep it out of the
   // parallel runner.
   for (const name of plan.serial) {
     timedRun(`platform isolated ${name}`, 'bun', policyTestArguments([
       path.join(acceptance, name),
-    ], 1), { env: environment });
+    ], 1), { env: environment, timeout: 180000, killSignal: 'SIGKILL' });
   }
 }
 

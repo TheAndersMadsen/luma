@@ -539,16 +539,18 @@ test("the systemd units run the current operator nightly and check hourly, as th
   const service = units["luma-update.service"];
   assert.match(service, /^User=luma$/mu);
   assert.match(service, new RegExp(`^ExecStart="${OPERATORS}/current/luma" update production --auto$`, "mu"));
-  assert.match(service, new RegExp(`^ExecStopPost=/usr/bin/rm -f ${DATA}/updates/requests/update-now$`, "mu"));
+  assert.match(service, new RegExp(`^ExecStopPost=/usr/bin/rm -f "${DATA}/updates/requests/update-now"$`, "mu"));
   for (const [name, value] of [["LUMA_CONFIG_DIR", CONFIG], ["LUMA_SECRETS_DIR", SECRETS], ["LUMA_DATA_DIR", DATA], ["LUMA_ENV_FILE", ENV]]) {
     assert.match(service, new RegExp(`^Environment="${name}=${value}"$`, "mu"), name);
   }
   assert.match(units["luma-update-check.service"], / update production --check$/mu);
+  assert.doesNotMatch(units["luma-update-check.service"], /^ExecStopPost=/mu,
+    "the hourly check service must not delete an operator's pending update request");
   assert.match(units["luma-update.timer"], /^OnCalendar=\*-\*-\* 03:00:00\nRandomizedDelaySec=2h\nPersistent=true$/mu);
   assert.match(units["luma-update-check.timer"], /^OnCalendar=hourly$/mu);
   assert.match(units["luma-update-check.timer"], /^WantedBy=timers\.target$/mu);
   assert.match(units["luma-update-request.path"], /^Unit=luma-update\.service$/mu);
-  assert.match(units["luma-update-request.path"], new RegExp(`^PathExistsGlob=${DATA}/updates/requests/update-now$`, "mu"));
+  assert.match(units["luma-update-request.path"], new RegExp(`^PathExists=${DATA}/updates/requests/update-now$`, "mu"));
 });
 
 test("setup installs the timers through the privileged step, removes the nightly one when off, and prints the commands without sudo", () => {
