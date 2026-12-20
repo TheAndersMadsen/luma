@@ -75,12 +75,16 @@ export async function POST(req: Request) {
   if (!isSameOriginRequest(req)) {
     return NextResponse.json({ ok: false, error: "A same-origin request is required." }, { status: 403 });
   }
-  let body: { name?: string; value?: unknown };
+  let raw: unknown;
   try {
-    body = (await req.json()) as { name?: string; value?: unknown };
+    raw = await req.json();
   } catch {
-    body = {};
+    raw = {};
   }
+  const body =
+    raw !== null && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
 
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) {

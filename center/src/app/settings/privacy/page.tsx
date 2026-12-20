@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import settings from "../settings.module.css";
 import styles from "./privacy.module.css";
 import { SectionSkeleton } from "@/components/States";
+import { SessionReconnect } from "@/components/SessionReconnect";
 import { StatusMessage, Switch } from "@/components/Status";
 import { DeleteAccount } from "./DeleteAccount";
 import type { DataState } from "@/lib/contracts/dataSource";
@@ -110,10 +111,18 @@ export default function Page() {
     queryKey: ["settings-privacy"],
     queryFn: async () => {
       const res = await fetch("/api/settings/privacy");
+      if (res.status === 401) {
+        return {
+          settings: [],
+          state: "degraded" as DataState,
+          unavailable: true,
+          reauthenticate: true as const,
+        };
+      }
       // Throw on a transport-level failure so `isError` is a real signal. The
       // route itself degrades to 200 + `unavailable` and never 500s.
       if (!res.ok) throw new Error(`/api/settings/privacy → ${res.status}`);
-      return (await res.json()) as SettingsResponse;
+      return (await res.json()) as SettingsResponse & { reauthenticate?: true };
     },
     staleTime: 10_000,
   });
@@ -125,7 +134,15 @@ export default function Page() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(vars),
       });
-      const body = (await res.json()) as { ok: boolean };
+      const body = (await res.json().catch(() => ({ ok: false }))) as {
+        ok?: boolean;
+        reauthenticate?: boolean;
+      };
+      if (res.status === 401 || body.reauthenticate === true) {
+        const err = new Error("session expired") as Error & { reauthenticate?: true };
+        err.reauthenticate = true;
+        throw err;
+      }
       // A write that the backend refused is a failed write, not a quiet no-op.
       if (!res.ok || !body.ok) throw new Error("the setting was not written");
       return body;
@@ -215,7 +232,14 @@ export default function Page() {
             <span className={settings.sectionTitle}>Privacy</span>
           </div>
 
-          {failed ? (
+          {data?.reauthenticate ? (
+            <div className={settings.stateRow}>
+              <StatusMessage tone="warning">
+                Your session expired, so your privacy settings couldn&rsquo;t be read.{" "}
+                <SessionReconnect onReconnected={() => void refetch()} /> to continue.
+              </StatusMessage>
+            </div>
+          ) : failed ? (
             <div className={settings.stateRow}>
               <StatusMessage tone="warning" onRetry={() => void refetch()}>
                 Your privacy settings couldn&rsquo;t be loaded just now.
@@ -248,7 +272,14 @@ export default function Page() {
               {mutation.isError ? (
                 <div className={settings.stateRow}>
                   <StatusMessage tone="warning">
-                    Couldn&rsquo;t save that setting. Try again.
+                    {(mutation.error as (Error & { reauthenticate?: true }) | null)?.reauthenticate ? (
+                      <>
+                        Your session expired, so that setting wasn&rsquo;t saved.{" "}
+                        <SessionReconnect onReconnected={() => void refetch()} /> to continue.
+                      </>
+                    ) : (
+                      <>Couldn&rsquo;t save that setting. Try again.</>
+                    )}
                   </StatusMessage>
                 </div>
               ) : null}

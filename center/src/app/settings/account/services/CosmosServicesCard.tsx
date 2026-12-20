@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { SessionReconnect } from "@/components/SessionReconnect";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { StatusChip, Switch, type StatusTone } from "@/components/Status";
 import { useAssistantStatus, type AssistantStatus } from "@/components/AiMicChat";
@@ -703,10 +703,17 @@ function draftForNewProfile(draft: IntegrationDraft): IntegrationDraft {
 class SessionExpired extends Error {}
 
 async function responseJson<T>(response: Response): Promise<T> {
-  const body = await response.json().catch(() => ({})) as { error?: string } & T;
+  const raw = await response.json().catch(() => null);
+  const body =
+    raw !== null && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as { error?: string } & T)
+      : null;
   if (!response.ok) {
     if (response.status === 401) throw new SessionExpired();
-    throw new Error(body.error ?? "The request could not be completed.");
+    throw new Error(body?.error ?? "The request could not be completed.");
+  }
+  if (!body) {
+    throw new Error("Center returned an unexpected response.");
   }
   return body;
 }
@@ -1267,7 +1274,7 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
           <div className={styles.integrationMessage} data-tone={message.tone} role="status">
             {message.text}
             {message.signIn ? (
-              <> <Link href="/login">Sign in again</Link>.</>
+              <> <SessionReconnect onReconnected={retryFirstRead} />.</>
             ) : (
               <>
                 {" "}
@@ -1756,7 +1763,7 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
           {message ? (
             <div className={styles.integrationMessage} data-tone={message.tone} role="status">
               {message.text}
-              {message.signIn ? <> <Link href="/login">Sign in again</Link>.</> : null}
+              {message.signIn ? <> <SessionReconnect />.</> : null}
             </div>
           ) : null}
           <div className={styles.integrationActions} data-dirty={dirty}>

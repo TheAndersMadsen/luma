@@ -22,6 +22,7 @@ export interface DeviceStatusResponse {
   readonly devices: readonly DeviceStatus[];
   readonly state: DataState;
   readonly unread?: number;
+  readonly reauthenticate?: true;
 }
 
 export interface DeviceOverviewItem {
@@ -91,6 +92,7 @@ export function parseDeviceStatusResponse(value: unknown): DeviceStatusResponse 
       typeof data.unread === "number" && Number.isFinite(data.unread)
         ? Math.max(0, Math.floor(data.unread))
         : undefined,
+    ...(data.reauthenticate === true ? { reauthenticate: true as const } : {}),
   };
 }
 

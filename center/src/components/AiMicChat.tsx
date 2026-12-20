@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import styles from "@/app/talk/talk.module.css";
-import type { AssistantTraceStep } from "@/lib/contracts/events";
+import { assistantTraceStepSchema, type AssistantTraceStep } from "@/lib/contracts/events";
 import { AssistantTraceSteps, formatStepTime, stepLabel, type TraceRunMeta } from "./AssistantTrace";
 import { StatusChip } from "./Status";
 
@@ -417,7 +417,14 @@ export function AiMicChat({
                 patch((t) => ({ ...t, cue }));
                 cueSpoken = speak(cue);
               } else if (name === "step") {
-                const step = parsed as unknown as TraceStep;
+                const validated = assistantTraceStepSchema.safeParse({
+                  ...parsed,
+                  thought: typeof parsed.thought === "string" ? parsed.thought : "",
+                  input: typeof parsed.input === "string" ? parsed.input : "",
+                  elapsed_ms: typeof parsed.elapsed_ms === "number" ? parsed.elapsed_ms : 0,
+                });
+                if (!validated.success) continue;
+                const step = validated.data;
                 if (step.kind === "answer") reply = step.text;
                 patch((t) => ({ ...t, text: step.kind === "answer" ? step.text : t.text, steps: [...t.steps, step] }));
               } else if (name === "done") {
@@ -474,20 +481,45 @@ export function AiMicChat({
   }, []);
 
   const startListening = useCallback(() => {
-    const SR = (window as unknown as Record<string, new () => never>).SpeechRecognition
-      || (window as unknown as Record<string, new () => never>).webkitSpeechRecognition;
+    interface SpeechRecognitionAlternativeLike {
+      readonly transcript: string;
+    }
+    interface SpeechRecognitionResultLike {
+      readonly isFinal: boolean;
+      readonly [index: number]: SpeechRecognitionAlternativeLike;
+    }
+    interface SpeechRecognitionEventLike {
+      readonly results: ArrayLike<SpeechRecognitionResultLike>;
+    }
+    interface SpeechRecognitionLike {
+      lang: string;
+      interimResults: boolean;
+      continuous: boolean;
+      onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+      onerror: (() => void) | null;
+      onend: (() => void) | null;
+      start(): void;
+      stop(): void;
+      abort(): void;
+    }
+    type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SR) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const rec: any = new (SR as unknown as { new (): unknown })();
+    const rec = new SR();
     rec.lang = "en-US";
     rec.interimResults = true;
     rec.continuous = false;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    rec.onresult = (e: any) => {
+    rec.onresult = (e) => {
       let transcript = "";
-      for (let i = 0; i < e.results.length; i += 1) transcript += e.results[i][0].transcript;
+      for (let i = 0; i < e.results.length; i += 1) {
+        transcript += e.results[i]?.[0]?.transcript ?? "";
+      }
       setDraft(transcript);
-      if (e.results[e.results.length - 1].isFinal) {
+      if (e.results[e.results.length - 1]?.isFinal) {
         const finalText = transcript.trim();
         rec.stop();
         if (finalText) askRef.current(finalText);

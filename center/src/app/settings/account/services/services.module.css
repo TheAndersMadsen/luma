@@ -127,6 +127,17 @@
   composes: field from "../../../../components/controls.module.css";
   width: min(100%, 300px);
   color-scheme: dark;
+  appearance: none;
+  padding-right: 38px;
+  cursor: pointer;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #99a1a4 50%),
+    linear-gradient(135deg, #99a1a4 50%, transparent 50%);
+  background-position:
+    calc(100% - 19px) 50%,
+    calc(100% - 14px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
 }
 
 .providerNote {

@@ -292,6 +292,10 @@ export async function webapiStream(
   } finally {
     clearTimeout(timer);
   }
+  if (upstream.status === 401 && headers.authorization) {
+    await upstream.body?.cancel().catch(() => undefined);
+    throw webapiError(path, upstream.status, headers);
+  }
   const relayed = new Headers({ "cache-control": "private, no-store" });
   for (const name of STREAMED_HEADERS) {
     const value = upstream.headers.get(name);

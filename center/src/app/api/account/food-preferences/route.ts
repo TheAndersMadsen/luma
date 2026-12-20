@@ -1,8 +1,7 @@
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
 import { isSameOriginRequest } from "@/server/auth";
 import { getFoodPreferences, parseFoodPreferencesWrite, saveFoodPreferences } from "@/server/domain/account";
 import { sourceHeaders } from "@/server/headers";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
+import { RequestBodyError, readBoundedJson } from "@/server/requestBody";
 import { NextResponse } from "next/server";
 import { accountWriteResponse } from "../accountWriteResponse";
 
@@ -39,12 +38,12 @@ export async function POST(request: Request) {
   // Room for a real restrictions and goals list. Refused before parsed.
   let raw: unknown;
   try {
-    raw = await boundedJsonBody(request, {
+    raw = await readBoundedJson(request, {
       maxBytes: 16 * 1024,
       tooLargeMessage: "That food preferences update is too large.",
     });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
     throw error;

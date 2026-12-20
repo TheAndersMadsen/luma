@@ -488,7 +488,10 @@ describe("CosmosServicesCard", () => {
     expect(notice).toHaveTextContent(
       "Your session expired, so your Cosmos settings couldn’t be read.",
     );
-    expect(within(notice).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/login");
+    expect(within(notice).getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+      "href",
+      "/login?next=%2Fsettings%2Faccount%2Fservices",
+    );
   });
 
   it("fills popular cloud and local AI provider presets cleanly and allows keyless testing for Ollama", async () => {

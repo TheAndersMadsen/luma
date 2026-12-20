@@ -5,8 +5,7 @@ import {
   cosmosDeadlineSignal,
 } from "@/server/cosmos";
 import { isSameOriginRequest } from "@/server/auth";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
+import { RequestBodyError, readBoundedJson } from "@/server/requestBody";
 import { queueFeatureSync } from "@/server/domain/settings";
 import { requireOperatorRequest } from "@/server/operator";
 
@@ -61,12 +60,12 @@ export async function PUT(request: Request) {
   // forwarded to Cosmos.
   let body: unknown;
   try {
-    body = await boundedJsonBody(request, {
+    body = await readBoundedJson(request, {
       maxBytes: 64 * 1024,
       tooLargeMessage: "That provider settings document is too large.",
     });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return Response.json({ error: error.message }, { status: error.status });
     }
     throw error;

@@ -1,6 +1,5 @@
 import { isSameOriginRequest } from "@/server/auth";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
+import { RequestBodyError, readBoundedJson } from "@/server/requestBody";
 import { mcpGate, mcpProxy } from "./proxy";
 
 /** GET /api/admin/mcp, the owner's tool servers and what each last listed. */
@@ -20,12 +19,12 @@ export async function POST(request: Request) {
   if (refused) return refused;
   let body: unknown;
   try {
-    body = await boundedJsonBody(request, {
+    body = await readBoundedJson(request, {
       maxBytes: 16 * 1024,
       tooLargeMessage: "That tool server document is too large.",
     });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return Response.json({ error: error.message }, { status: error.status });
     }
     throw error;

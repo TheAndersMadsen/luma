@@ -1,8 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { isSameOriginRequest, SESSION_COOKIE, verifySession, type Session } from "@/server/auth";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
-import { boundedJsonBody } from "../services/spotify/routeSupport";
+import { RequestBodyError, isPlainObject, readBoundedJson } from "@/server/requestBody";
 import { readFeatures, writeFeature, type FeatureWrite } from "@/server/domain/features";
 import { queueFeatureSync } from "@/server/domain/settings";
 import { sessionExpiredResponse } from "@/server/routeErrors";
@@ -73,17 +72,18 @@ async function change(request: Request, method: "PUT" | "DELETE") {
     return NextResponse.json({ error: "A same-origin request is required." }, { status: 403 });
   }
 
-  let body: ChangeBody | null;
+  let raw: unknown;
   try {
-    body = (await boundedJsonBody(request, {
+    raw = await readBoundedJson(request, {
       tooLargeMessage: "That feature update is too large.",
-    })) as ChangeBody | null;
+    });
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     throw error;
   }
+  const body = isPlainObject(raw) ? (raw as ChangeBody) : null;
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (method === "PUT" && !isFeatureValue(body?.value)) {
     return NextResponse.json({ error: "Choose on, off, or a value for this feature." }, { status: 400 });

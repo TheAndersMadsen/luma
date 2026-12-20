@@ -17,8 +17,6 @@ import {
   webapiHeaders,
 } from "../cosmos";
 
-export type SourceName = "cosmos" | "fixtures";
-
 export interface Sourced<T> {
   data: T;
   /**

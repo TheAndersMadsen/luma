@@ -1,9 +1,8 @@
-import { boundedJsonBody } from "@/app/api/settings/services/spotify/routeSupport";
 import type { EventVote } from "@/lib/contracts/events";
 import { isSameOriginRequest } from "@/server/auth";
 import { EVENT_GONE, setEventVote } from "@/server/domain/events";
 import { sourceHeaders } from "@/server/headers";
-import { SpotifyBridgeError } from "@/server/spotifyBridge";
+import { RequestBodyError, readBoundedJson } from "@/server/requestBody";
 import { NextResponse } from "next/server";
 import { SIGN_IN_AGAIN, sessionExpiredResponse } from "@/server/routeErrors";
 
@@ -57,10 +56,10 @@ export async function POST(request: Request, context: Context) {
   let vote: EventVote | undefined;
   try {
     vote = parseVote(
-      await boundedJsonBody(request, { tooLargeMessage: "That request is too large." }),
+      await readBoundedJson(request, { tooLargeMessage: "That request is too large." }),
     );
   } catch (error) {
-    if (error instanceof SpotifyBridgeError) {
+    if (error instanceof RequestBodyError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
     throw error;

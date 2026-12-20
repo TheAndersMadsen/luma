@@ -247,11 +247,6 @@ export function getTimedWearerPinAdbSession(): AdbSessionTransport {
   return createTimedAdbSessionTransport(getWearerPinAdbSession());
 }
 
-/** Current connection, or null when nothing is attached. */
-export function getPinAdbConnection(): AdbConnectionInfo | null {
-  return rawSession?.connectionInfo ?? null;
-}
-
 export function getPinAdbSessionSnapshot(): PinAdbSessionSnapshot {
   return snapshot;
 }
