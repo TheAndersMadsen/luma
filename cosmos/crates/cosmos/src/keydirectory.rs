@@ -106,7 +106,11 @@ impl KeyDirectory {
 
     /// Back the directory with Postgres, creating the table if absent.
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
-        let pool = sqlx::PgPool::connect(url).await?;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .acquire_timeout(std::time::Duration::from_secs(10))
+            .connect(url)
+            .await?;
         let mut tx = pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(KEY_DIRECTORY_SCHEMA_LOCK_KEY)

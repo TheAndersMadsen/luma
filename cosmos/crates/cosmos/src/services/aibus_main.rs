@@ -1699,7 +1699,7 @@ impl AiBusMain {
                 "object-storage presign endpoint is not configured",
             ));
         }
-        let response: serde_json::Value = reqwest::Client::new()
+        let response: serde_json::Value = crate::backends::http()
             .post(endpoint)
             .json(&serde_json::json!({ "use_case": use_case.as_str_name() }))
             .send()
@@ -2312,7 +2312,15 @@ impl AiBusService for AiBusMain {
         );
         tokio::spawn(async move {
             use tokio_stream::StreamExt as _;
-            while let Some(msg) = plain.next().await {
+            loop {
+                let msg = tokio::select! {
+                    biased;
+                    _ = tx.closed() => return,
+                    msg = plain.next() => match msg {
+                        Some(msg) => msg,
+                        None => return,
+                    },
+                };
                 let sealed = match msg {
                     Ok(m) => {
                         let encoded = m.encode_to_vec();
@@ -2875,31 +2883,38 @@ impl AiBusService for AiBusMain {
         let (tx, rx) = tokio::sync::mpsc::channel(8);
         tokio::spawn(async move {
             loop {
-                let encrypted = match inbound.message().await {
-                    Ok(Some(message)) => message,
-                    Ok(None) => return,
-                    Err(status) => {
-                        let _ = tx.send(Err(status)).await;
-                        return;
-                    }
+                let encrypted = tokio::select! {
+                    biased;
+                    _ = tx.closed() => return,
+                    incoming = inbound.message() => match incoming {
+                        Ok(Some(message)) => message,
+                        Ok(None) => return,
+                        Err(status) => {
+                            let _ = tx.send(Err(status)).await;
+                            return;
+                        }
+                    },
                 };
-                let result = async {
-                    let (request, kid): (pb::AiRequest, _) =
-                        service.open_request(encrypted.request).await?;
-                    let response = service.process_ai_request(request).await?;
-                    Ok(pb::EncryptedAiResponse {
-                        // AAD MUST be the exact FQ Java class name: the device runs
-                        // `Class.forName(aad)` to pick the parser, so a lowercase "i"
-                        // (AiResponse) throws ClassNotFoundException and the whole
-                        // response is silently dropped. The real class is `AIResponse`.
-                        response: Some(
-                            service
-                                .seal_response(&kid, &response, "humane.aibus.AIResponse")
-                                .await?,
-                        ),
-                    })
-                }
-                .await;
+                let result = tokio::select! {
+                    biased;
+                    _ = tx.closed() => return,
+                    res = async {
+                        let (request, kid): (pb::AiRequest, _) =
+                            service.open_request(encrypted.request).await?;
+                        let response = service.process_ai_request(request).await?;
+                        Ok(pb::EncryptedAiResponse {
+                            // AAD MUST be the exact FQ Java class name: the device runs
+                            // `Class.forName(aad)` to pick the parser, so a lowercase "i"
+                            // (AiResponse) throws ClassNotFoundException and the whole
+                            // response is silently dropped. The real class is `AIResponse`.
+                            response: Some(
+                                service
+                                    .seal_response(&kid, &response, "humane.aibus.AIResponse")
+                                    .await?,
+                            ),
+                        })
+                    } => res,
+                };
                 if tx.send(result).await.is_err() {
                     return;
                 }

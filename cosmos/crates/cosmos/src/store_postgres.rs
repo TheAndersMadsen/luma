@@ -137,7 +137,20 @@ pub(crate) const STORE_MIGRATIONS: &[EmbeddedMigration] = &[
         "0010_assistant_traces.sql",
         include_str!("../../../migrations/0010_assistant_traces.sql"),
     ),
+    EmbeddedMigration::new(
+        11,
+        "0011_memory_numeric_id_index.sql",
+        include_str!("../../../migrations/0011_memory_numeric_id_index.sql"),
+    ),
 ];
+
+/// Log a content-free warning before mapping a PostgreSQL error to
+/// [`StoreError::Unavailable`], so operators can distinguish outages from
+/// schema or constraint errors without logging any wearer content.
+fn db_unavailable(op: &'static str, error: sqlx::Error) -> StoreError {
+    tracing::warn!(op, %error, "postgres store operation failed");
+    StoreError::Unavailable
+}
 
 /// Statements this history is allowed to remove data with, frozen verbatim.
 ///
@@ -412,9 +425,6 @@ impl PostgresStore {
         // Idempotent on the device's own id: a retried CreateMemory must return
         // the SAME uuid, or the first attempt's upload slots are orphaned.
         if !new.device_local_id.is_empty() {
-            if let Some(existing) = self.memory(principal, &new.device_local_id).await? {
-                return Ok(existing);
-            }
             // Propagate: a swallowed lookup here silently defeats idempotency and
             // mints a SECOND uuid for a capture that already has one, orphaning
             // the first attempt's upload slots.
@@ -426,7 +436,7 @@ impl PostgresStore {
             .bind(&new.device_local_id)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|_| StoreError::Unavailable)?;
+            .map_err(|error| db_unavailable("insert_memory.lookup_device_local", error))?;
             if let Some(row) = found {
                 let uuid: String = row.get("uuid");
                 if let Some(existing) = self.memory(principal, &uuid).await? {
@@ -440,13 +450,13 @@ impl PostgresStore {
         let numeric_id: i64 = sqlx::query_scalar("SELECT nextval('cosmos_memory_id_seq')")
             .fetch_one(&self.pool)
             .await
-            .map_err(|_| StoreError::Unavailable)?;
+            .map_err(|error| db_unavailable("insert_memory.nextval", error))?;
         let record = crate::store::build_memory(new, numeric_id);
 
         let thumbnails: Vec<u8> =
             serde_json::to_vec(&record.thumbnails.iter().map(encode).collect::<Vec<_>>())
                 .unwrap_or_default();
-        sqlx::query(
+        let insert = sqlx::query(
             "INSERT INTO cosmos_memory
                 (principal, uuid, numeric_id, device_local_id, kind,
                  created_seconds, created_nanos, device_created_seconds, device_created_nanos,
@@ -481,9 +491,38 @@ impl PostgresStore {
         .bind(record.metadata.total_video_duration_sec)
         .bind(record.upload_state.as_str())
         .execute(&self.pool)
-        .await
-        .map_err(|_| StoreError::Unavailable)?;
-        Ok(record)
+        .await;
+        match insert {
+            Ok(_) => Ok(record),
+            Err(error)
+                if !record.device_local_id.is_empty()
+                    && error
+                        .as_database_error()
+                        .and_then(|db| db.code())
+                        .as_deref()
+                        == Some("23505") =>
+            {
+                // A concurrent retry won the unique index on
+                // `(principal, device_local_id)`. Return its row idempotently.
+                let found = sqlx::query(
+                    "SELECT uuid FROM cosmos_memory WHERE principal = $1 \
+                     AND device_local_id = $2 AND deleted_seconds IS NULL",
+                )
+                .bind(principal)
+                .bind(&record.device_local_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|err| db_unavailable("insert_memory.conflict_lookup", err))?;
+                if let Some(row) = found {
+                    let uuid: String = row.get("uuid");
+                    if let Some(existing) = self.memory(principal, &uuid).await? {
+                        return Ok(existing);
+                    }
+                }
+                Err(db_unavailable("insert_memory.conflict_missing", error))
+            }
+            Err(error) => Err(db_unavailable("insert_memory.insert", error)),
+        }
     }
 }
 
@@ -1094,16 +1133,28 @@ impl Store for PostgresStore {
         // `.ok().flatten()` collapsed an outage into "no such capture", which the
         // upload worker treats as FATAL (`STATUS_MEMORY_NOT_FOUND` falls to its
         // `default:` arm) and never retries.
-        let Some(row) = sqlx::query(
-            "SELECT * FROM cosmos_memory WHERE principal = $1 \
-             AND (uuid = $2 OR numeric_id::text = $2) AND deleted_seconds IS NULL",
-        )
-        .bind(principal)
-        .bind(uuid_or_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| StoreError::Unavailable)?
-        else {
+        let row = match uuid_or_id.parse::<i64>() {
+            Ok(numeric_id) => sqlx::query(
+                "SELECT * FROM cosmos_memory WHERE principal = $1 \
+                 AND (uuid = $2 OR numeric_id = $3) AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(numeric_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("memory.by_numeric_id", error))?,
+            Err(_) => sqlx::query(
+                "SELECT * FROM cosmos_memory WHERE principal = $1 \
+                 AND uuid = $2 AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("memory.by_uuid", error))?,
+        };
+        let Some(row) = row else {
             return Ok(None);
         };
 
@@ -1207,21 +1258,39 @@ impl Store for PostgresStore {
             // Postgres reads as counting back from the end.
             return Ok(None);
         };
-        let frame: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT CASE \
-                      WHEN thumbnails IS NULL OR octet_length(thumbnails) < 2 THEN NULL \
-                      ELSE (convert_from(thumbnails, 'UTF8')::jsonb -> $3)::text \
-                    END \
-               FROM cosmos_memory \
-              WHERE principal = $1 AND (uuid = $2 OR numeric_id::text = $2) \
-                AND deleted_seconds IS NULL",
-        )
-        .bind(principal)
-        .bind(uuid_or_id)
-        .bind(ordinal)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| StoreError::Unavailable)?;
+        let frame: Option<Option<String>> = match uuid_or_id.parse::<i64>() {
+            Ok(numeric_id) => sqlx::query_scalar(
+                "SELECT CASE \
+                          WHEN thumbnails IS NULL OR octet_length(thumbnails) < 2 THEN NULL \
+                          ELSE (convert_from(thumbnails, 'UTF8')::jsonb -> $4)::text \
+                        END \
+                   FROM cosmos_memory \
+                  WHERE principal = $1 AND (uuid = $2 OR numeric_id = $3) \
+                    AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(numeric_id)
+            .bind(ordinal)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("memory_thumbnail.by_numeric_id", error))?,
+            Err(_) => sqlx::query_scalar(
+                "SELECT CASE \
+                          WHEN thumbnails IS NULL OR octet_length(thumbnails) < 2 THEN NULL \
+                          ELSE (convert_from(thumbnails, 'UTF8')::jsonb -> $3)::text \
+                        END \
+                   FROM cosmos_memory \
+                  WHERE principal = $1 AND uuid = $2 \
+                    AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(ordinal)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("memory_thumbnail.by_uuid", error))?,
+        };
 
         // Outer `None`: no such capture. Inner `None`: the capture has no such
         // frame. Both are the same answer to the caller.
@@ -1243,22 +1312,41 @@ impl Store for PostgresStore {
         let now = SyncTime::now();
         // `unwrap_or(false)` here used to turn a database outage into "no such
         // capture", which the device reads as a settled delete.
-        let affected = sqlx::query(
-            "UPDATE cosmos_memory \
-             SET deleted_seconds = $3, deleted_nanos = $4, \
-                 thumbnails = '\\x'::bytea, bursts = '\\x'::bytea, \
-                 encrypted_location = NULL, photo_metadatas = NULL \
-             WHERE principal = $1 AND (uuid = $2 OR numeric_id::text = $2) \
-             AND deleted_seconds IS NULL",
-        )
-        .bind(principal)
-        .bind(uuid_or_id)
-        .bind(now.seconds())
-        .bind(now.nanos())
-        .execute(&self.pool)
-        .await
-        .map_err(|_| StoreError::Unavailable)?
-        .rows_affected();
+        let affected = match uuid_or_id.parse::<i64>() {
+            Ok(numeric_id) => sqlx::query(
+                "UPDATE cosmos_memory \
+                 SET deleted_seconds = $4, deleted_nanos = $5, \
+                     thumbnails = '\\x'::bytea, bursts = '\\x'::bytea, \
+                     encrypted_location = NULL, photo_metadatas = NULL \
+                 WHERE principal = $1 AND (uuid = $2 OR numeric_id = $3) \
+                 AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(numeric_id)
+            .bind(now.seconds())
+            .bind(now.nanos())
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("delete_memory.by_numeric_id", error))?
+            .rows_affected(),
+            Err(_) => sqlx::query(
+                "UPDATE cosmos_memory \
+                 SET deleted_seconds = $3, deleted_nanos = $4, \
+                     thumbnails = '\\x'::bytea, bursts = '\\x'::bytea, \
+                     encrypted_location = NULL, photo_metadatas = NULL \
+                 WHERE principal = $1 AND uuid = $2 \
+                 AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(now.seconds())
+            .bind(now.nanos())
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("delete_memory.by_uuid", error))?
+            .rows_affected(),
+        };
         Ok(affected > 0)
     }
 
@@ -1268,19 +1356,35 @@ impl Store for PostgresStore {
         uuid_or_id: &str,
         state: UploadState,
     ) -> Written<bool> {
-        let affected = sqlx::query(
-            "UPDATE cosmos_memory SET upload_state = $3, upload_complete = $4 \
-             WHERE principal = $1 AND (uuid = $2 OR numeric_id::text = $2) \
-             AND deleted_seconds IS NULL",
-        )
-        .bind(principal)
-        .bind(uuid_or_id)
-        .bind(state.as_str())
-        .bind(state == UploadState::Complete)
-        .execute(&self.pool)
-        .await
-        .map_err(|_| StoreError::Unavailable)?
-        .rows_affected();
+        let affected = match uuid_or_id.parse::<i64>() {
+            Ok(numeric_id) => sqlx::query(
+                "UPDATE cosmos_memory SET upload_state = $4, upload_complete = $5 \
+                 WHERE principal = $1 AND (uuid = $2 OR numeric_id = $3) \
+                 AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(numeric_id)
+            .bind(state.as_str())
+            .bind(state == UploadState::Complete)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("record_upload_state.by_numeric_id", error))?
+            .rows_affected(),
+            Err(_) => sqlx::query(
+                "UPDATE cosmos_memory SET upload_state = $3, upload_complete = $4 \
+                 WHERE principal = $1 AND uuid = $2 \
+                 AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(state.as_str())
+            .bind(state == UploadState::Complete)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("record_upload_state.by_uuid", error))?
+            .rows_affected(),
+        };
         Ok(affected > 0)
     }
 
@@ -1290,36 +1394,73 @@ impl Store for PostgresStore {
         uuids_or_ids: &[String],
         favorite: bool,
     ) -> Written<usize> {
-        let affected = sqlx::query(
-            "UPDATE cosmos_memory SET favorite = $3 \
-             WHERE principal = $1 AND deleted_seconds IS NULL \
-               AND (uuid = ANY($2::text[]) OR numeric_id::text = ANY($2::text[]))",
-        )
-        .bind(principal)
-        .bind(uuids_or_ids)
-        .bind(favorite)
-        .execute(&self.pool)
-        .await
-        .map_err(|_| StoreError::Unavailable)?
-        .rows_affected();
+        let numeric_ids: Vec<i64> = uuids_or_ids
+            .iter()
+            .filter_map(|id| id.parse::<i64>().ok())
+            .collect();
+        let affected = if numeric_ids.is_empty() {
+            sqlx::query(
+                "UPDATE cosmos_memory SET favorite = $3 \
+                 WHERE principal = $1 AND deleted_seconds IS NULL \
+                   AND uuid = ANY($2::text[])",
+            )
+            .bind(principal)
+            .bind(uuids_or_ids)
+            .bind(favorite)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("set_memory_favorite.by_uuid", error))?
+            .rows_affected()
+        } else {
+            sqlx::query(
+                "UPDATE cosmos_memory SET favorite = $4 \
+                 WHERE principal = $1 AND deleted_seconds IS NULL \
+                   AND (uuid = ANY($2::text[]) OR numeric_id = ANY($3::bigint[]))",
+            )
+            .bind(principal)
+            .bind(uuids_or_ids)
+            .bind(&numeric_ids)
+            .bind(favorite)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("set_memory_favorite.mixed", error))?
+            .rows_affected()
+        };
         Ok(affected as usize)
     }
 
     async fn add_memory_tag(&self, principal: &str, uuid_or_id: &str, tag: &str) -> Written<bool> {
-        let affected = sqlx::query(
-            "UPDATE cosmos_memory \
-                SET tags = CASE WHEN $3::text = ANY(tags) THEN tags \
-                                ELSE array_append(tags, $3::text) END \
-              WHERE principal = $1 AND (uuid = $2 OR numeric_id::text = $2) \
-                AND deleted_seconds IS NULL",
-        )
-        .bind(principal)
-        .bind(uuid_or_id)
-        .bind(tag)
-        .execute(&self.pool)
-        .await
-        .map_err(|_| StoreError::Unavailable)?
-        .rows_affected();
+        let affected = match uuid_or_id.parse::<i64>() {
+            Ok(numeric_id) => sqlx::query(
+                "UPDATE cosmos_memory \
+                    SET tags = CASE WHEN $4::text = ANY(tags) THEN tags \
+                                    ELSE array_append(tags, $4::text) END \
+                  WHERE principal = $1 AND (uuid = $2 OR numeric_id = $3) \
+                    AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(numeric_id)
+            .bind(tag)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("add_memory_tag.by_numeric_id", error))?
+            .rows_affected(),
+            Err(_) => sqlx::query(
+                "UPDATE cosmos_memory \
+                    SET tags = CASE WHEN $3::text = ANY(tags) THEN tags \
+                                    ELSE array_append(tags, $3::text) END \
+                  WHERE principal = $1 AND uuid = $2 \
+                    AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(tag)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("add_memory_tag.by_uuid", error))?
+            .rows_affected(),
+        };
         Ok(affected > 0)
     }
 
@@ -1329,18 +1470,33 @@ impl Store for PostgresStore {
         uuid_or_id: &str,
         tag: &str,
     ) -> Written<bool> {
-        let affected = sqlx::query(
-            "UPDATE cosmos_memory SET tags = array_remove(tags, $3::text) \
-              WHERE principal = $1 AND (uuid = $2 OR numeric_id::text = $2) \
-                AND deleted_seconds IS NULL",
-        )
-        .bind(principal)
-        .bind(uuid_or_id)
-        .bind(tag)
-        .execute(&self.pool)
-        .await
-        .map_err(|_| StoreError::Unavailable)?
-        .rows_affected();
+        let affected = match uuid_or_id.parse::<i64>() {
+            Ok(numeric_id) => sqlx::query(
+                "UPDATE cosmos_memory SET tags = array_remove(tags, $4::text) \
+                  WHERE principal = $1 AND (uuid = $2 OR numeric_id = $3) \
+                    AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(numeric_id)
+            .bind(tag)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("remove_memory_tag.by_numeric_id", error))?
+            .rows_affected(),
+            Err(_) => sqlx::query(
+                "UPDATE cosmos_memory SET tags = array_remove(tags, $3::text) \
+                  WHERE principal = $1 AND uuid = $2 \
+                    AND deleted_seconds IS NULL",
+            )
+            .bind(principal)
+            .bind(uuid_or_id)
+            .bind(tag)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| db_unavailable("remove_memory_tag.by_uuid", error))?
+            .rows_affected(),
+        };
         Ok(affected > 0)
     }
 
@@ -1896,8 +2052,8 @@ impl Store for PostgresStore {
                FROM cosmos_event WHERE principal = $1
                AND ($2 = '' OR event_type = $2)
                AND ($3 = '' OR originator_identifier = $3)
-               AND ($4::bigint IS NULL OR creation_seconds >= $4)
-               AND ($5::bigint IS NULL OR creation_seconds <= $5)
+               AND ($4::bigint IS NULL OR creation_seconds IS NULL OR creation_seconds >= $4)
+               AND ($5::bigint IS NULL OR creation_seconds IS NULL OR creation_seconds <= $5)
              ORDER BY creation_seconds DESC NULLS LAST, creation_nanos DESC
              LIMIT $6",
         )
@@ -1913,7 +2069,7 @@ impl Store for PostgresStore {
         })
         .fetch_all(&self.pool)
         .await
-        .map_err(|_| StoreError::Unavailable)?;
+        .map_err(|error| db_unavailable("query_events", error))?;
 
         let found: Vec<NotableEventRecord> = rows.into_iter().map(event_from_row).collect();
         Ok(found)
@@ -1953,9 +2109,57 @@ impl Store for PostgresStore {
         .bind(event_identifier)
         .execute(&mut *tx)
         .await
-        .map_err(|_| StoreError::Unavailable)?;
-        tx.commit().await.map_err(|_| StoreError::Unavailable)?;
+        .map_err(|error| db_unavailable("delete_event.trace", error))?;
+        tx.commit()
+            .await
+            .map_err(|error| db_unavailable("delete_event.commit", error))?;
         Ok(affected > 0)
+    }
+
+    async fn delete_events_by_type(&self, principal: &str, event_types: &[&str]) -> Written<usize> {
+        if event_types.is_empty() {
+            return Ok(0);
+        }
+        let types: Vec<String> = event_types.iter().map(|kind| (*kind).to_owned()).collect();
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|error| db_unavailable("delete_events_by_type.begin", error))?;
+        let deleted_ids: Vec<String> = sqlx::query_scalar(
+            "DELETE FROM cosmos_event \
+              WHERE principal = $1 AND event_type = ANY($2::text[]) \
+             RETURNING event_identifier",
+        )
+        .bind(principal)
+        .bind(&types)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|error| db_unavailable("delete_events_by_type.events", error))?;
+        if !deleted_ids.is_empty() {
+            sqlx::query(
+                "DELETE FROM cosmos_event_feedback \
+                  WHERE principal = $1 AND event_identifier = ANY($2::text[])",
+            )
+            .bind(principal)
+            .bind(&deleted_ids)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_unavailable("delete_events_by_type.feedback", error))?;
+            sqlx::query(
+                "DELETE FROM cosmos_assistant_trace \
+                  WHERE principal = $1 AND event_identifier = ANY($2::text[])",
+            )
+            .bind(principal)
+            .bind(&deleted_ids)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_unavailable("delete_events_by_type.traces", error))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|error| db_unavailable("delete_events_by_type.commit", error))?;
+        Ok(deleted_ids.len())
     }
 
     async fn query_event_page(
@@ -2399,6 +2603,7 @@ mod tests {
                 (5, "0005_device_status_namespacing.sql"),
                 (7, "0007_consolidation.sql"),
                 (10, "0010_assistant_traces.sql"),
+                (11, "0011_memory_numeric_id_index.sql"),
                 (2, "0002_enrollment.sql"),
                 (8, "0008_account_passcode.sql"),
                 (9, "0009_single_pin.sql"),
@@ -2457,6 +2662,7 @@ mod tests {
             ("0008_account_passcode.sql", 1),
             ("0009_single_pin.sql", 1),
             ("0010_assistant_traces.sql", 2),
+            ("0011_memory_numeric_id_index.sql", 1),
         ];
         for migration in all_migrations() {
             let statements = migration.statements().collect::<Vec<_>>();
@@ -2515,6 +2721,7 @@ mod tests {
                 "CREATE INDEX IF NOT EXISTS cosmos_event_type_recent",
                 "CREATE TABLE IF NOT EXISTS cosmos_assistant_trace (",
                 "CREATE INDEX IF NOT EXISTS cosmos_assistant_trace_event",
+                "CREATE INDEX IF NOT EXISTS cosmos_memory_numeric_id",
             ]
         );
     }
