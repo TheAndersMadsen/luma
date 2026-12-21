@@ -1,0 +1,29 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    {
+      "name": "Setup Worktree",
+      "command": "pnpm install --frozen-lockfile --prod=false",
+      "icon": "configure",
+      "runOnWorktreeCreate": true,
+      "async": false
+    },
+    {
+      "name": "Dev Center",
+      "command": "pnpm run dev",
+      "icon": "play",
+      "stopOnSettle": true
+    },
+    {
+      "name": "Check Changed",
+      "command": "pnpm run check",
+      "icon": "lint"
+    },
+    {
+      "name": "Test",
+      "command": "pnpm run test",
+      "icon": "test"
+    }
+  ]
+}
