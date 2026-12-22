@@ -66,13 +66,13 @@ class EsimOperationGateTest {
         gate.markDelivered(wrongTarget)
         assertEquals(first.binding, gate.activeBindingForTest())
 
-        val malformed = mutationEvent(first.binding, first.iccid!!)
+        val malformed = mutationEvent(first.binding)
         malformed.getJSONObject("payload").remove("result")
         assertFalse(gate.acceptsEvent(malformed))
         gate.markDelivered(malformed)
         assertEquals(first.binding, gate.activeBindingForTest())
 
-        val terminalA = mutationEvent(first.binding, first.iccid!!)
+        val terminalA = mutationEvent(first.binding)
         assertTrue(gate.acceptsEvent(terminalA))
         gate.markDelivered(terminalA)
         assertNull(gate.activeBindingForTest())
@@ -118,7 +118,8 @@ class EsimOperationGateTest {
         .put("operation_token", token)
         .put("payload", payload)
 
-    private fun mutationEvent(binding: EsimOperationBinding, target: String): JSONObject = JSONObject()
+    // EsimEventEmitter always redacts the ICCID, so null is the shape the Pin sends.
+    private fun mutationEvent(binding: EsimOperationBinding, target: String? = null): JSONObject = JSONObject()
         .put("type", "esim.profile_mutation_result")
         .put("request_id", binding.requestId)
         .put("action", binding.action)
@@ -127,7 +128,7 @@ class EsimOperationGateTest {
             "payload",
             JSONObject()
                 .put("operation", "enable")
-                .put("target_iccid", target)
+                .put("target_iccid", target ?: JSONObject.NULL)
                 .put("nickname", JSONObject.NULL)
                 .put("result", "success"),
         )

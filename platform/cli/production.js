@@ -13,7 +13,7 @@ const {
 const {
   PRODUCTION_DIR, hasProductionSetupMarker, renderOperatorConfig, validateProductionArtifacts,
 } = require('./production-setup');
-const { automaticUpdatesReport } = require('./update');
+const { automaticUpdatesReport, recordDeployedOperator } = require('./update');
 
 const DOCTOR_USAGE = './luma doctor production [--env-file FILE] [--project-name NAME]';
 const DEPLOY_USAGE = './luma deploy production (--dry-run | --confirm) [--env-file FILE] [--project-name NAME] [--wait-timeout SECONDS]';
@@ -160,6 +160,12 @@ function deployProduction(args, runtime = {}) {
     parsed.envFile,
     { confirmed, ...runtime },
   );
+  // The timers follow what is deployed, so a rollback from the old release's
+  // folder moves them back too. Another file or project is not this server.
+  if (confirmed && parsed.envFile === ENV_FILE && !options.includes('--project-name') &&
+      versionInfo().revision !== 'source') {
+    recordDeployedOperator(ROOT);
+  }
   if (runtime.throwOnFailure) return;
   if (!confirmed) {
     info(`NEXT ./luma deploy production --confirm${sameTarget(options)}`);

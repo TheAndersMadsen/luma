@@ -270,6 +270,17 @@ pub(crate) fn explicit_route_tool_arguments(utterance: &str) -> Option<String> {
     Some(arguments.to_string())
 }
 
+/// The one route phrasing that also opens questions about anything else.
+const OPEN_ROUTE_QUESTION: &str = "how do i get to ";
+
+/// Whether a recognised route command was phrased as "How do I get to ...?".
+pub(crate) fn open_route_question(utterance: &str) -> bool {
+    utterance
+        .trim()
+        .to_ascii_lowercase()
+        .starts_with(OPEN_ROUTE_QUESTION)
+}
+
 /// A destination picked by its distance from the wearer ("the nearest
 /// pharmacy", "a café near me") rather than named.
 fn destination_relative_to_wearer(destination: &str) -> bool {
@@ -309,7 +320,7 @@ fn route_command(utterance: &str) -> Option<(&str, Option<&'static str>)> {
         ("find a public transport route to ", Some("transit")),
         ("give me directions to ", None),
         ("navigate to ", None),
-        ("how do i get to ", None),
+        (OPEN_ROUTE_QUESTION, None),
     ]
     .into_iter()
     .find(|(prefix, _)| lower.starts_with(prefix))?;
@@ -319,25 +330,61 @@ fn route_command(utterance: &str) -> Option<(&str, Option<&'static str>)> {
     if mode.is_none() {
         // Padded so a bare "by transit" leaves no destination.
         let padded = format!(" {}", destination.to_ascii_lowercase());
-        if let Some(suffix) = [
-            " by transit",
-            " using transit",
-            " by public transport",
-            " using public transport",
-            " by public transportation",
-            " using public transportation",
+        if let Some((suffix, named)) = [
+            (" by transit", "transit"),
+            (" using transit", "transit"),
+            (" by public transport", "transit"),
+            (" using public transport", "transit"),
+            (" by public transportation", "transit"),
+            (" using public transportation", "transit"),
+            (" by bus", "transit"),
+            (" by train", "transit"),
+            (" on foot", "walking"),
+            (" by foot", "walking"),
+            (" by walking", "walking"),
+            (" by bike", "bicycling"),
+            (" by bicycle", "bicycling"),
+            (" by car", "driving"),
         ]
         .into_iter()
-        .find(|suffix| padded.ends_with(suffix))
+        .find(|(suffix, _)| padded.ends_with(suffix))
         {
             destination = destination.get(..padded.len() - suffix.len())?.trim();
-            mode = Some("transit");
+            mode = Some(named);
         }
     }
     if !valid_route_destination(destination) {
         return None;
     }
     let destination_lower = destination.to_ascii_lowercase();
+    // "How do I get to sleep faster?" asks for no place.
+    if prefix == OPEN_ROUTE_QUESTION
+        && destination_lower.split_once(' ').is_some_and(|(verb, _)| {
+            matches!(
+                verb,
+                "be" | "become"
+                    | "do"
+                    | "eat"
+                    | "go"
+                    | "have"
+                    | "hear"
+                    | "know"
+                    | "learn"
+                    | "like"
+                    | "make"
+                    | "meet"
+                    | "play"
+                    | "see"
+                    | "sleep"
+                    | "speak"
+                    | "talk"
+                    | "understand"
+                    | "use"
+            )
+        })
+    {
+        return None;
+    }
     if [
         " and call ",
         " and message ",
@@ -534,7 +581,7 @@ fn explicit_message_read_action(utterance: &str) -> Option<DeterministicDeviceAc
         .and_then(|_| command.get("read my messages from ".len()..))
         .map(str::trim)
     {
-        if !bounded_contact_name(person) {
+        if !names_one_person(person) {
             return None;
         }
         return Some(DeterministicDeviceAction {
@@ -557,7 +604,7 @@ fn explicit_message_read_action(utterance: &str) -> Option<DeterministicDeviceAc
     let query_start = person_end + separator.len();
     let person = command.get(person_start..person_end)?.trim();
     let query = command.get(query_start..)?.trim();
-    if !bounded_contact_name(person) || !bounded_read_subject(query) {
+    if !names_one_person(person) || !bounded_read_subject(query) {
         return None;
     }
     Some(DeterministicDeviceAction {
@@ -565,6 +612,42 @@ fn explicit_message_read_action(utterance: &str) -> Option<DeterministicDeviceAc
         input: serde_json::json!({"Person": [person], "Query": query}).to_string(),
         thought: "The wearer asked to search one contact's local messages for a bounded topic",
     })
+}
+
+/// Whether the words after "messages from" or "what did" can be a saved contact.
+/// A time ("today", "last week"), a pronoun, and a description ("the president")
+/// name no contact, so the model reads those requests.
+fn names_one_person(value: &str) -> bool {
+    let Some(normalized) = normalized_intent(value) else {
+        return false;
+    };
+    let first = normalized.split(' ').next().unwrap_or_default();
+    bounded_contact_name(value)
+        && !matches!(first, "the" | "this" | "last" | "that" | "these" | "those")
+        && !matches!(
+            normalized.as_str(),
+            "today"
+                | "yesterday"
+                | "tonight"
+                | "monday"
+                | "tuesday"
+                | "wednesday"
+                | "thursday"
+                | "friday"
+                | "saturday"
+                | "sunday"
+                | "i"
+                | "we"
+                | "you"
+                | "he"
+                | "she"
+                | "it"
+                | "they"
+                | "him"
+                | "her"
+                | "them"
+                | "people"
+        )
 }
 
 fn bounded_contact_name(value: &str) -> bool {
@@ -674,6 +757,9 @@ pub(crate) fn one_off_translation_request(utterance: &str) -> Option<pb::Transla
         return None;
     };
     let text = text.trim();
+    if points_at_something(text) {
+        return None;
+    }
     let text = text
         .strip_prefix('"')
         .and_then(|value| value.strip_suffix('"'))
@@ -699,6 +785,43 @@ pub(crate) fn one_off_translation_request(utterance: &str) -> Option<pb::Transla
         to: Some(locale(target)),
         ..Default::default()
     })
+}
+
+/// Whether the text to translate points at something ("that", "this street
+/// sign", "the last message") instead of being the words themselves. The model
+/// can look at the sign or read the message. "That hurts" and "this is my wife"
+/// name nothing readable, so they are sentences to translate.
+fn points_at_something(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let words = lower.split_whitespace().collect::<Vec<_>>();
+    let readable = |word: &str| {
+        matches!(
+            word.strip_suffix('s').unwrap_or(word),
+            "sign"
+                | "menu"
+                | "message"
+                | "text"
+                | "email"
+                | "letter"
+                | "note"
+                | "page"
+                | "label"
+                | "word"
+                | "sentence"
+                | "paragraph"
+                | "article"
+                | "document"
+                | "receipt"
+                | "book"
+        )
+    };
+    match words.as_slice() {
+        ["it" | "this" | "that" | "these" | "those" | "them"] => true,
+        ["this" | "that" | "these" | "those", noun]
+        | ["this" | "that" | "these" | "those", _, noun]
+        | ["the" | "my", "last", noun] => readable(noun),
+        _ => false,
+    }
 }
 
 fn explicit_one_off_translation(utterance: &str) -> Option<DeterministicDeviceAction> {
@@ -931,21 +1054,108 @@ fn forecast_needs_a_backend(utterance: &str, forecast_hosted: bool) -> bool {
 }
 
 /// A forecast for where the wearer is: no place is named, so the forecast
-/// needs the Pin's own position first.
+/// needs the Pin's own position first. A place stands after a preposition ("in
+/// Paris", "in the Netherlands"), right before "weather" ("the Paris weather
+/// tomorrow"), or right after an opening one ("Weather Paris tomorrow"). The
+/// words below fill those positions without naming a place.
 pub(crate) fn local_forecast_request(utterance: &str) -> bool {
-    const TIME_WORDS: &[&str] = &[
+    const NOT_A_PLACE: &[&str] = &[
+        // Articles, verbs, and question words
         "the",
+        "a",
+        "an",
         "this",
         "next",
+        "coming",
+        "rest",
+        "my",
+        "our",
+        "me",
+        "us",
+        "it",
+        "s",
+        "is",
+        "be",
+        "what",
+        "whats",
+        "how",
+        "hows",
+        "will",
+        "does",
+        "like",
+        "any",
+        "about",
+        "and",
+        "or",
+        "of",
+        "for",
+        "in",
+        "on",
+        "at",
+        "to",
+        "check",
+        "show",
+        "give",
+        "get",
+        "tell",
+        "see",
+        "read",
+        "look",
+        "looking",
+        "report",
+        "update",
+        "please",
+        "supposed",
+        "going",
+        "expected",
+        // Kinds of weather and of forecast
+        "weather",
+        "forecast",
+        "good",
+        "bad",
+        "nice",
+        "better",
+        "worse",
+        "hot",
+        "warm",
+        "cold",
+        "rainy",
+        "sunny",
+        "windy",
+        "snowy",
+        "daily",
+        "hourly",
+        "weekly",
+        "latest",
+        "current",
+        "full",
+        "extended",
+        "detailed",
+        "long",
+        "range",
+        "term",
+        "quick",
+        // Time
         "tomorrow",
         "today",
         "tonight",
-        "weekend",
+        "now",
+        "day",
+        "days",
+        "hour",
+        "hours",
         "week",
+        "weekend",
+        "weeks",
         "month",
+        "early",
+        "late",
+        "later",
         "morning",
+        "noon",
         "afternoon",
         "evening",
+        "night",
         "monday",
         "tuesday",
         "wednesday",
@@ -953,9 +1163,23 @@ pub(crate) fn local_forecast_request(utterance: &str) -> bool {
         "friday",
         "saturday",
         "sunday",
+        "two",
+        "three",
+        "five",
+        "seven",
+        "ten",
+        // Here
         "here",
-        "my",
-        "me",
+        "local",
+        "outside",
+        "area",
+        "location",
+        "position",
+        "city",
+        "town",
+        "region",
+        "neighborhood",
+        "neighbourhood",
     ];
     if !future_weather_request(utterance) {
         return false;
@@ -964,9 +1188,25 @@ pub(crate) fn local_forecast_request(utterance: &str) -> bool {
         return false;
     };
     let words = intent.split_whitespace().collect::<Vec<_>>();
-    !words.windows(2).any(|pair| {
-        matches!(pair[0], "in" | "at" | "near" | "for" | "around") && !TIME_WORDS.contains(&pair[1])
-    }) && !matches!(words.last(), Some(&("in" | "at" | "near" | "for")))
+    let weather = |word: &str| matches!(word, "weather" | "forecast");
+    let may_be_place = |word: &&str| {
+        !NOT_A_PLACE.contains(word) && !word.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let named_after_preposition = words.iter().enumerate().any(|(index, word)| {
+        matches!(*word, "in" | "at" | "near" | "for" | "around")
+            && words[index + 1..]
+                .iter()
+                .find(|next| !matches!(**next, "the" | "my" | "this" | "our"))
+                .is_some_and(may_be_place)
+    });
+    let named_before_weather = words
+        .windows(2)
+        .any(|pair| weather(pair[1]) && may_be_place(&pair[0]));
+    let named_after_opening = weather(words[0]) && words.get(1).is_some_and(may_be_place);
+    !named_after_preposition
+        && !named_before_weather
+        && !named_after_opening
+        && !matches!(words.last(), Some(&("in" | "at" | "near" | "for")))
 }
 
 /// The stock transport action a whole request names, such as "Resume the

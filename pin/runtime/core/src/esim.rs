@@ -363,13 +363,41 @@ impl EsimBridge {
         }
     }
 
+    /// Runs detached: a caller that goes away (a closed browser tab) must not
+    /// drop the timeout that releases the Pin's single eSIM operation slot.
     pub async fn submit_request(&self, action: String, payload: Value) -> Result<String, String> {
-        let request_id = self.enqueue_request(action, payload).await?;
-        self.wait_for_acceptance(&request_id).await?;
-        Ok(request_id)
+        let bridge = self.clone();
+        tokio::spawn(async move {
+            let request_id = bridge.enqueue_request(action, payload).await?;
+            bridge.wait_for_acceptance(&request_id).await?;
+            Ok(request_id)
+        })
+        .await
+        .map_err(|_| "eSIM request did not complete".to_string())?
     }
 
+    /// Detached like [`Self::submit_request`], through the terminal event.
     pub async fn submit_request_and_wait(
+        &self,
+        action: String,
+        payload: Value,
+        terminal_types: &'static [&'static str],
+        timeout: std::time::Duration,
+    ) -> Result<Value, EsimRequestError> {
+        let bridge = self.clone();
+        tokio::spawn(async move {
+            bridge
+                .request_and_wait(action, payload, terminal_types, timeout)
+                .await
+        })
+        .await
+        .map_err(|_| EsimRequestError::Internal {
+            request_id: None,
+            message: "eSIM request did not complete".to_string(),
+        })?
+    }
+
+    async fn request_and_wait(
         &self,
         action: String,
         payload: Value,
@@ -1105,11 +1133,18 @@ fn nullable_payload_string<'a>(payload: &'a Value, key: &str) -> Option<&'a str>
         .filter(|value| !value.is_empty())
 }
 
+/// The hook redacts the ICCID from every event (`EsimEventEmitter`, R-006), and
+/// the operation token already ties the event to its request. An ICCID that is
+/// present must still be the requested one.
+fn iccid_matches(binding: &EsimOperationBinding, reported: Option<&str>) -> bool {
+    reported.is_none() || reported == binding.iccid.as_deref()
+}
+
 fn action_started_matches(binding: &EsimOperationBinding, payload: Option<&Value>) -> bool {
     let Some(extras) = payload.and_then(|value| value.get("extras")) else {
         return false;
     };
-    nullable_payload_string(extras, "iccid") == binding.iccid.as_deref()
+    iccid_matches(binding, nullable_payload_string(extras, "iccid"))
         && nullable_payload_string(extras, "nickname") == binding.nickname.as_deref()
         && extras
             .get("activationCodeProvided")
@@ -1127,7 +1162,7 @@ fn mutation_result_matches(binding: &EsimOperationBinding, payload: Option<&Valu
         return false;
     }
     if !is_esim_download_action(&binding.action)
-        && nullable_payload_string(payload, "target_iccid") != binding.iccid.as_deref()
+        && !iccid_matches(binding, nullable_payload_string(payload, "target_iccid"))
     {
         return false;
     }
@@ -1680,7 +1715,7 @@ mod tests {
             "operation_token": first.operation_token,
             "payload": {
                 "operation": "enable",
-                "target_iccid": "1234567890",
+                "target_iccid": null,
                 "nickname": null,
                 "result": "success",
             }
@@ -1711,7 +1746,7 @@ mod tests {
             "operation_token": first.operation_token,
             "payload": {
                 "operation": "enable",
-                "target_iccid": "1234567890",
+                "target_iccid": null,
                 "nickname": null,
             }
         }))

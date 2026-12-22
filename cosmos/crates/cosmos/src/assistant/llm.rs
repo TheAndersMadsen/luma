@@ -728,8 +728,9 @@ fn enforce_explicit_web_search(
     response
 }
 
-/// Honor an explicit generic lookup without overriding a retrieval route the
-/// model already selected.
+/// Honor an explicit generic lookup without overriding a read the model already
+/// selected: "look up Anna's number in my contacts" names its own source. An
+/// action is no read. "Look up X and text it to Anna" still looks X up first.
 ///
 /// "Look up" does not name a provider. Wikipedia is the cheapest appropriate
 /// default for ordinary background facts. Deployments without it fall back to
@@ -772,7 +773,19 @@ fn enforce_explicit_lookup(
                     | "wikipedia"
                     | "wolfram"
                     | "recall_memory"
+                    | "recall_history"
                     | "music_discover"
+                    | "weather"
+                    | "nearby"
+                    | "route"
+                    | "reverse_geocode"
+                    | "GetCurrentLocation"
+                    | "Contacts"
+                    | "SearchContact"
+                    | "GetPhoneNumber"
+                    | "MessageSearch"
+                    | "DisplayMessages"
+                    | "CatchMeUp"
             )
         })
     {
@@ -1172,6 +1185,24 @@ fn enforce_explicit_route(
     else {
         return response;
     };
+    // "How do I get to ..." also opens questions that are not about a place.
+    // The model's own answer stands there; a tool it chose becomes the route.
+    if messages
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::User)
+        .is_some_and(|message| super::intents::open_route_question(&message.content))
+        && match &response.tool_call {
+            Some(call) => call.name == "Respond",
+            // No answer either is a failed step, which still owes the route.
+            None => response
+                .content
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty()),
+        }
+    {
+        return response;
+    }
     response.content = None;
     response.tool_call = Some(ToolCall {
         name: "route".to_owned(),
@@ -1793,9 +1824,10 @@ struct RequestControls {
 /// each refusal is an HTTP 400 that fails the whole step:
 ///
 /// - Forced tool use: Anthropic allows only `auto` or `none` as `tool_choice`
-///   with extended thinking, and OpenRouter maps `required` to `any`. Explicit
-///   playback then goes unforced on Claude; the music guards after the step
-///   still apply.
+///   with extended thinking, and OpenRouter maps `required` to `any`. Some
+///   Claude models refuse it with or without an effort
+///   ([`claude_refuses_forced_tools`]). Explicit playback then goes unforced on
+///   Claude; the music guards after the step still apply.
 /// - An output bound at or below the thinking budget. OpenRouter derives the
 ///   budget as `max(min(max_tokens * ratio, 128000), 1024)` (ratio 0.1 minimal,
 ///   0.2 low, 0.5 medium, 0.8 high, 0.95 above) and requires `max_tokens` to be
@@ -1811,21 +1843,25 @@ struct RequestControls {
 pub(crate) fn chat_completions_url(base_url: &str) -> String {
     let mut trimmed = base_url.trim().trim_end_matches('/');
     const SUFFIX: &str = "/chat/completions";
-    if trimmed.len() > SUFFIX.len()
-        && trimmed[trimmed.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
-    {
-        trimmed = trimmed[..trimmed.len() - SUFFIX.len()].trim_end_matches('/');
+    if let Some(stem) = strip_url_suffix(trimmed, SUFFIX) {
+        trimmed = stem.trim_end_matches('/');
     }
     format!("{trimmed}/chat/completions")
+}
+
+/// `url` without an endpoint `suffix`, ASCII case ignored, when something
+/// precedes it. The host may be non-ASCII, so the offset is checked rather than
+/// indexed: it can fall inside a character.
+pub(crate) fn strip_url_suffix<'a>(url: &'a str, suffix: &str) -> Option<&'a str> {
+    let (stem, tail) = url.split_at_checked(url.len().checked_sub(suffix.len())?)?;
+    (!stem.is_empty() && tail.eq_ignore_ascii_case(suffix)).then_some(stem)
 }
 
 pub(crate) fn anthropic_messages_url(base_url: &str) -> String {
     let mut trimmed = base_url.trim().trim_end_matches('/');
     const SUFFIX: &str = "/messages";
-    if trimmed.len() > SUFFIX.len()
-        && trimmed[trimmed.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
-    {
-        trimmed = trimmed[..trimmed.len() - SUFFIX.len()].trim_end_matches('/');
+    if let Some(stem) = strip_url_suffix(trimmed, SUFFIX) {
+        trimmed = stem.trim_end_matches('/');
     }
     if let Ok(parsed) = reqwest::Url::parse(trimmed)
         && matches!(parsed.path(), "" | "/")
@@ -1860,6 +1896,39 @@ pub(crate) fn uses_max_completion_tokens(base_url: &str, model: &str) -> bool {
         || bare.starts_with("o4")
 }
 
+/// The `(major, minor)` generation in a Claude model ID, in any of the forms the
+/// owner can type: `claude-opus-4-8`, `anthropic/claude-sonnet-5.5`,
+/// `claude-3-7-sonnet-20250219`. A snapshot date is not a minor version.
+fn claude_generation(model: &str) -> Option<(u32, u32)> {
+    let lowered = model.to_ascii_lowercase();
+    let (_, name) = lowered.split_once("claude")?;
+    let mut parts = name
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .skip_while(|part| part.parse::<u32>().is_err());
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts
+        .next()
+        .filter(|part| part.len() <= 2)
+        .and_then(|part| part.parse().ok())
+        .unwrap_or(0);
+    Some((major, minor))
+}
+
+/// Claude Opus and Sonnet 5.5 and Fable and Mythos 5.1, and what follows them,
+/// answer a forced `tool_choice` with HTTP 400. Haiku still accepts one.
+/// (platform.claude.com, "Migrating to Claude Opus 5.5" and "... Fable 5.1")
+fn claude_refuses_forced_tools(model: &str) -> bool {
+    let lowered = model.to_ascii_lowercase();
+    let first_refusing = if lowered.contains("fable") || lowered.contains("mythos") {
+        (5, 1)
+    } else if lowered.contains("opus") || lowered.contains("sonnet") {
+        (5, 5)
+    } else {
+        return false;
+    };
+    claude_generation(&lowered).is_some_and(|generation| generation >= first_refusing)
+}
+
 fn request_controls(
     model: &str,
     reasoning_effort: Option<&str>,
@@ -1868,8 +1937,10 @@ fn request_controls(
 ) -> RequestControls {
     let lowered = model.to_ascii_lowercase();
     let claude_thinking = reasoning_effort.is_some() && lowered.contains("claude");
-    let tool_choice_incompatible =
-        lowered.contains("deepseek-reasoner") || lowered == "o1" || lowered.starts_with("o1-");
+    let tool_choice_incompatible = lowered.contains("deepseek-reasoner")
+        || lowered == "o1"
+        || lowered.starts_with("o1-")
+        || claude_refuses_forced_tools(&lowered);
     if !claude_thinking {
         return RequestControls {
             tool_choice: (force_tool && !tool_choice_incompatible).then_some("required"),
@@ -2319,6 +2390,18 @@ impl AnthropicChatModel {
     }
 }
 
+/// The `output_config.effort` of an adaptive-thinking Claude for the effort the
+/// owner saved. The API has no `minimal`, and `xhigh` arrived with 4.7.
+fn anthropic_effort(effort: &str, generation: (u32, u32)) -> &str {
+    match effort {
+        "minimal" => "low",
+        "xhigh" if generation < (4, 7) => "high",
+        effort => effort,
+    }
+}
+
+/// Output tokens to leave for thinking, on top of the configured answer length.
+/// Models before 4.6 also take it as their explicit `budget_tokens`.
 fn anthropic_thinking_budget(effort: &str) -> u32 {
     match effort {
         "minimal" => 1024,
@@ -2458,9 +2541,15 @@ impl ChatModel for AnthropicChatModel {
     ) -> Result<ChatResponse, LlmError> {
         let (system, wire_msgs) = anthropic_messages_and_system(messages);
         let answer_budget = self.max_tokens.unwrap_or(1024).max(64);
+        // From 4.6 Claude thinks adaptively, steered by an effort; from 4.7 a
+        // `budget_tokens` is an HTTP 400. Generation 5 also thinks when nothing
+        // asks it to, so its answer needs the room even with no effort saved.
+        let generation = claude_generation(&self.model).unwrap_or_default();
+        let thinks_unasked = generation >= (5, 0);
         let thinking_budget = self
             .reasoning_effort
             .as_deref()
+            .or(thinks_unasked.then_some("medium"))
             .map(anthropic_thinking_budget);
         let max_tokens = match thinking_budget {
             Some(budget) => budget.saturating_add(answer_budget),
@@ -2477,7 +2566,8 @@ impl ChatModel for AnthropicChatModel {
             })
             .collect();
         let force_tool = explicit_playback_requires_tool(messages, tools)
-            && thinking_budget.is_none()
+            && self.reasoning_effort.is_none()
+            && !claude_refuses_forced_tools(&self.model)
             && !wire_tool_defs.is_empty();
 
         let mut body = serde_json::json!({
@@ -2494,11 +2584,18 @@ impl ChatModel for AnthropicChatModel {
         if force_tool {
             body["tool_choice"] = serde_json::json!({ "type": "any" });
         }
-        if let Some(budget) = thinking_budget {
-            body["thinking"] = serde_json::json!({
-                "type": "enabled",
-                "budget_tokens": budget,
-            });
+        if let Some(effort) = self.reasoning_effort.as_deref() {
+            if generation >= (4, 6) {
+                body["thinking"] = serde_json::json!({ "type": "adaptive" });
+                body["output_config"] = serde_json::json!({
+                    "effort": anthropic_effort(effort, generation),
+                });
+            } else {
+                body["thinking"] = serde_json::json!({
+                    "type": "enabled",
+                    "budget_tokens": anthropic_thinking_budget(effort),
+                });
+            }
         }
 
         let started = std::time::Instant::now();
@@ -2747,8 +2844,12 @@ mod request_controls_tests {
             Some("required")
         );
         assert_eq!(
-            request_controls("anthropic/claude-sonnet-5.5", None, Some(512), true).tool_choice,
+            request_controls("anthropic/claude-sonnet-4.6", None, Some(512), true).tool_choice,
             Some("required")
+        );
+        assert_eq!(
+            request_controls("anthropic/claude-sonnet-5.5", None, Some(512), true).tool_choice,
+            None
         );
         assert_eq!(
             request_controls("anthropic/claude-sonnet-5.5", Some("low"), Some(512), false)
@@ -3068,10 +3169,12 @@ mod provider_wire_compatibility_tests {
         assert_eq!(guard.body["system"], "Be brief.");
         assert_eq!(guard.body["tools"][0]["name"], "luma_web_search");
         assert!(guard.body["tools"][0].get("input_schema").is_some());
-        assert_eq!(guard.body["thinking"]["type"], "enabled");
-        let budget = guard.body["thinking"]["budget_tokens"].as_u64().unwrap();
-        assert!(budget >= 1024);
-        assert!(guard.body["max_tokens"].as_u64().unwrap() > budget);
+        assert_eq!(
+            guard.body["thinking"],
+            serde_json::json!({ "type": "adaptive" })
+        );
+        assert_eq!(guard.body["output_config"]["effort"], "low");
+        assert!(guard.body["max_tokens"].as_u64().unwrap() > 1024);
         assert!(guard.body.get("tool_choice").is_none());
         // Consecutive user-role messages (device_context + user) coalesced into one user turn.
         assert_eq!(guard.body["messages"].as_array().unwrap().len(), 1);

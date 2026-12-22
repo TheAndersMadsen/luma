@@ -747,15 +747,30 @@ pub(super) async fn update_feature_flags(
     State(state): State<ApiState>,
     Json(body): Json<UpdateFeatureFlagsRequest>,
 ) -> Response {
-    update_feature_flags_with_runner(
-        state,
-        body,
-        &SystemSettingsGlobalCommandRunner,
-        &SystemFeatureFlagSyncRequester,
-    )
+    // Detached, as in `api/spotify.rs`: a disconnected caller must not stop a
+    // cross-plane transition halfway.
+    let update_guard = state.config_update_lock.clone().lock_owned().await;
+    tokio::spawn(async move {
+        update_feature_flags_locked(
+            state,
+            body,
+            &SystemSettingsGlobalCommandRunner,
+            &SystemFeatureFlagSyncRequester,
+            update_guard,
+        )
+        .await
+    })
     .await
+    .unwrap_or_else(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "feature flag update did not complete; reload before retrying",
+        )
+            .into_response()
+    })
 }
 
+#[cfg(test)]
 async fn update_feature_flags_with_runner<
     R: SettingsGlobalCommandRunner,
     S: FeatureFlagSyncRequester,
@@ -765,14 +780,26 @@ async fn update_feature_flags_with_runner<
     runner: &R,
     sync_requester: &S,
 ) -> Response {
+    let update_guard = state.config_update_lock.clone().lock_owned().await;
+    update_feature_flags_locked(state, body, runner, sync_requester, update_guard).await
+}
+
+/// The guard is the config transaction lock shared with /api/settings, so
+/// neither endpoint can persist a stale snapshot over the other's update.
+async fn update_feature_flags_locked<
+    R: SettingsGlobalCommandRunner,
+    S: FeatureFlagSyncRequester,
+>(
+    state: ApiState,
+    body: UpdateFeatureFlagsRequest,
+    runner: &R,
+    sync_requester: &S,
+    _update_guard: tokio::sync::OwnedMutexGuard<()>,
+) -> Response {
     let UpdateFeatureFlagsRequest {
         overrides,
         settings_global,
     } = body;
-
-    // Share the config transaction lock with /api/settings so neither
-    // endpoint can persist a stale snapshot over the other's update.
-    let _update_guard = state.config_update_lock.lock().await;
 
     // Work against a private candidate. The transaction mutex above prevents
     // another config endpoint from committing a stale snapshot, while keeping

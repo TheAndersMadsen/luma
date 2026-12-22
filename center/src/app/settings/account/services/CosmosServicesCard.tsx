@@ -1152,6 +1152,9 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
         }),
       }));
       setView(configured);
+      // The draft follows what was just saved. A profile created here would
+      // otherwise read as a duplicate of itself on the next save.
+      setDraft((current) => current && draftForActiveProfile(current, configured));
       const result = await responseJson<Omit<DeviceCode, "expiresAt">>(await fetch(
         "/api/admin/integrations/codex",
         { method: "POST" },

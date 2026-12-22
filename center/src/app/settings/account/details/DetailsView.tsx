@@ -14,7 +14,7 @@ import { parseResponse } from "@/lib/contracts/parse";
 
 export function DetailsView() {
   const [editing, setEditing] = useState(false);
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ["account-details"],
     queryFn: async () => {
       const response = await fetch("/api/account/details");
@@ -22,6 +22,9 @@ export function DetailsView() {
       return parseResponse(accountDetailsViewSchema, await response.json());
     },
     staleTime: 10_000,
+    // The forms below hold unsaved edits. A reread that comes back degraded
+    // would replace them, so the network returning does not trigger one.
+    refetchOnReconnect: false,
   });
 
   if (isLoading) {
@@ -33,7 +36,8 @@ export function DetailsView() {
     );
   }
 
-  if (isError || !data) {
+  // After a failed reread the last answer still stands, and so do the edits.
+  if (!data) {
     return (
       <StatusMessage tone="warning" onRetry={() => void refetch()}>
         Your account details couldn&rsquo;t be loaded just now.
@@ -55,8 +59,7 @@ export function DetailsView() {
    * /api/account/details answers 200 whatever happens, its own comment says
    * so, and says why: preferred name, pronunciation and the sealed-bio flag are
    * the only fields the account RPC serves, and when it does not answer the
-   * route still returns 200 with nulls in their place. `isError` is therefore
-   * false on every failure and the arm above never runs.
+   * route still returns 200 with nulls in their place, so the arm above never runs.
    *
    * Left to the row values alone, a dead account workload, or a Keycloak grant
    * that expired behind a still-valid Center cookie, rendered as "No personal

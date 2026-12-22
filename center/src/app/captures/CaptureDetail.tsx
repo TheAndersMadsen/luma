@@ -121,17 +121,15 @@ export function CaptureDetailBody({
 
   // The stock Pin uploads the full burst. Ask Cosmos once to choose a hero when
   // an older or just-arrived capture has no selection yet. Cosmos caches it.
+  // The effect follows this answer, not `record`: the detail read replaces that
+  // object while the ranking runs, which must not discard the ranking's result.
+  const needsRanking =
+    record?.data.memoryType === "PHOTO" &&
+    record.data.uploadComplete === true &&
+    frameCount >= 2 &&
+    record.data.bestFrameIndex === undefined;
   useEffect(() => {
-    if (
-      !record ||
-      record.data.memoryType !== "PHOTO" ||
-      record.data.uploadComplete !== true ||
-      frameCount < 2 ||
-      record.data.bestFrameIndex !== undefined ||
-      rankPending
-    ) {
-      return;
-    }
+    if (!needsRanking) return;
     let cancelled = false;
     setRankPending(true);
     void fetch(`/api/capture/memory/${encodeURIComponent(uuid)}/best-photo`, { method: "POST" })
@@ -146,32 +144,13 @@ export function CaptureDetailBody({
         await queryClient.invalidateQueries({ queryKey: ["memories-dashboard"] });
       })
       .catch(() => undefined)
-      /*
-       * UNCONDITIONAL. The flag belongs to the component, not to this effect run.
-       *
-       * `applyBestFrame` calls `setRecord` with a new object, and `record` is a
-       * dependency of this effect, so the effect's own success guarantees its
-       * own cleanup. The two awaited `invalidateQueries` above then hand React a
-       * gap in which to commit that state change, run the cleanup (`cancelled =
-       * true`) and re-run the effect, all BEFORE this `.finally` executes. Under
-       * `if (!cancelled)` the reset was therefore skipped every time the ranking
-       * worked, and `rankPending` latched true for the life of the mounted
-       * lightbox.
-       *
-       * What that did to a wearer: they opened a freshly-uploaded burst photo,
-       * watched Center pick a hero frame, and then could not change it. Every
-       * filmstrip button stayed disabled, the header sat on "Choosing the
-       * clearest frame…" forever, and both `chooseFrame` and `recheckWithAi`
-       * returned at their own `rankPending` guard, silently, with no error to
-       * explain any of it. Closing and reopening the lightbox was the only way
-       * out. Adding `rankPending` to the dependency list does not help. The
-       * ordering is the defect.
-       */
+      // Unconditional: applying the result ends `needsRanking`, so the cleanup
+      // below has already run by now, and the flag belongs to the component.
       .finally(() => setRankPending(false));
     return () => {
       cancelled = true;
     };
-  }, [frameCount, queryClient, record, uuid]);
+  }, [needsRanking, queryClient, uuid]);
 
   async function chooseFrame(frame: number) {
     if (rankPending || frame === selectedFrame) return;

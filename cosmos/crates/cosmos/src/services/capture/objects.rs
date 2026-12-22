@@ -639,6 +639,17 @@ impl CaptureObjectStore {
         };
         selection.frame = opened[selection.frame].0;
 
+        // The capture may have been deleted while the model looked. Deletion
+        // removes the directory these frames were read from, and writing the
+        // selection would bring it back with a description of the deleted photo.
+        let directory = self
+            .best_frame_path(principal, memory_uuid)
+            .and_then(|path| path.parent().map(Path::to_owned));
+        match directory {
+            Some(directory) if tokio::fs::try_exists(&directory).await? => {}
+            _ => return Ok(None),
+        }
+
         // The vision request can take seconds. Center may receive a manual
         // choice while it runs. Retain that frame while adding the new private
         // visual-search metadata.

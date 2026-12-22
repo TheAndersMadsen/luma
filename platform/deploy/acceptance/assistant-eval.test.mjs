@@ -789,6 +789,7 @@ test("a route case fails when every directions call failed", () => {
       ["route-driving-nyhavn", true],
       ["route-cycling-nyhavn", true],
       ["route-transit-nyhavn", true],
+      ["route-on-foot-nyhavn", true],
       ["nearest-coffee-route", true],
     ],
   );
@@ -1472,6 +1473,7 @@ test("the production matrix covers reasoning, retrieval, ambiguity, compound wor
     "route-driving-nyhavn",
     "route-cycling-nyhavn",
     "route-transit-nyhavn",
+    "route-on-foot-nyhavn",
     "current-city-read",
     "weather-here",
     "weather-umbrella-local",
@@ -1481,6 +1483,7 @@ test("the production matrix covers reasoning, retrieval, ambiguity, compound wor
     "weather-copenhagen",
     "weather-capital-australia",
     "weather-tomorrow-copenhagen",
+    "weather-tomorrow-paris",
     "nearest-coffee-route",
     "weather-and-nearby",
     "volume-up-relative",

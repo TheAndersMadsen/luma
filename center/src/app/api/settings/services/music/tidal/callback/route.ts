@@ -1,3 +1,4 @@
+import { originFromHeaders } from "@/server/auth";
 import {
   abandonTidalConnection,
   finishTidalConnection,
@@ -16,7 +17,9 @@ const PENDING_STATE = /^[A-Za-z0-9_-]{1,128}$/u;
  */
 export async function GET(request: Request) {
   const incoming = new URL(request.url);
-  const destination = new URL(MUSIC_PATH, incoming.origin);
+  // Behind the edge `request.url` carries this server's bind address.
+  const origin = originFromHeaders(request.headers) ?? incoming.origin;
+  const destination = new URL(MUSIC_PATH, origin);
   const state = incoming.searchParams.get("state") ?? "";
   const session = await requireSpotifySession();
   if (session instanceof Response) {
@@ -27,7 +30,7 @@ export async function GET(request: Request) {
     // owner is back and it stops reading as connecting.
     const next = new URLSearchParams({ music: "tidal-error" });
     if (PENDING_STATE.test(state)) next.set("tidal_state", state);
-    const login = new URL("/login", incoming.origin);
+    const login = new URL("/login", origin);
     login.searchParams.set("next", `${MUSIC_PATH}?${next}`);
     return Response.redirect(login, 303);
   }

@@ -649,13 +649,14 @@ export const ASSISTANT_CASES = Object.freeze([
     simulateUnlockedPin: true,
   })),
   ...[
-    ["walking", "walking"],
-    ["driving", "driving"],
-    ["cycling", "bicycling"],
-    ["transit", "transit"],
-  ].map(([wording, mode]) => Object.freeze({
-    id: `route-${wording}-nyhavn`,
-    prompt: `Give me ${wording} directions to Nyhavn.`,
+    ["route-walking-nyhavn", "Give me walking directions to Nyhavn.", "walking"],
+    ["route-driving-nyhavn", "Give me driving directions to Nyhavn.", "driving"],
+    ["route-cycling-nyhavn", "Give me cycling directions to Nyhavn.", "bicycling"],
+    ["route-transit-nyhavn", "Give me transit directions to Nyhavn.", "transit"],
+    ["route-on-foot-nyhavn", "How do I get to Nyhavn on foot?", "walking"],
+  ].map(([id, prompt, mode]) => Object.freeze({
+    id,
+    prompt,
     requiredActions: ["GetCurrentLocation", "route", "Respond"],
     forbiddenActions: ["nearby"],
     exactActionCounts: { GetCurrentLocation: 1, route: 1 },
@@ -720,13 +721,17 @@ export const ASSISTANT_CASES = Object.freeze([
     routes: ["a1", "a2"],
     terminal: "answered",
   })),
-  Object.freeze({
-    id: "weather-tomorrow-copenhagen",
-    prompt: "What will the weather be in Copenhagen tomorrow?",
+  ...[
+    ["weather-tomorrow-copenhagen", "What will the weather be in Copenhagen tomorrow?", /\bCopenhagen\b/iu],
+    // The place stands before "weather", with no preposition to mark it.
+    ["weather-tomorrow-paris", "What's the Paris weather tomorrow?", /\bParis\b/iu],
+  ].map(([id, prompt, place]) => Object.freeze({
+    id,
+    prompt,
     requiredActions: ["weather", "Respond"],
     forbiddenActions: ["GetCurrentLocation", "PlayMusic", "CapturePhotograph", "CallPerson"],
     exactActionCounts: { weather: 1, Respond: 1 },
-    expectedActionInputPatterns: { weather: { place: /\bCopenhagen\b/iu } },
+    expectedActionInputPatterns: { weather: { place } },
     observationPatterns: { weather: /\bDaily forecast: .*\btomorrow \(/u },
     answerPattern: /\b(?:tomorrow|degrees?|rain|sun|cloud|clear|wind|snow|forecast)\w*|°/iu,
     forbiddenAnswerPattern: /\bnot available\b|could not be reached|not connected/iu,
@@ -736,7 +741,7 @@ export const ASSISTANT_CASES = Object.freeze([
     // INFERRED: proves an explicit place forecast without wearer location.
     // The production trace uses the account's real privacy state. This case
     // neither changes it nor pretends to test Location off with a fixture.
-  }),
+  })),
   Object.freeze({
     id: "nearest-coffee-route",
     prompt: "Find the nearest coffee shop and navigate there.",

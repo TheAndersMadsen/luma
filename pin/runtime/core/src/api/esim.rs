@@ -269,7 +269,7 @@ async fn submit_esim_request_and_wait(
     state: &ApiState,
     action: &str,
     payload: serde_json::Value,
-    terminal_types: &[&str],
+    terminal_types: &'static [&'static str],
 ) -> Response {
     match state
         .esim_bridge

@@ -112,6 +112,9 @@ Cosmos. If neither appears, no frame left the Pin.
 Explicit one-off requests such as `translate "hello" to Polish` keep the source
 text's case and punctuation. On the Pin, the assistant issues the stock
 `Translate` action. In Center, Cosmos performs the same translation directly.
+Text that only points at something, such as `translate this sign to English` or
+`translate the last message to Danish`, goes to the model, which looks at the
+sign or reads the message first.
 After a successful result, Cosmos saves one language-pair history entry for the
 wearer before it returns success. This Center route and the one-off history are
 Luma extensions. The stock live-translation history shape is kept.

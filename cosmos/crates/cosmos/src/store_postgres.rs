@@ -1015,6 +1015,18 @@ impl Store for PostgresStore {
 
     async fn contacts(&self, principal: &str) -> Written<ContactSnapshot> {
         let mut snapshot = ContactSnapshot::default();
+        // One database snapshot for all three reads. Read separately, a contact
+        // saved after the first and a deletion before the last gave the Pin a
+        // sync time newer than a contact it was never sent.
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| StoreError::Unavailable)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| StoreError::Unavailable)?;
 
         // Every read below propagates. Swallowing them (`if let Ok(rows)`) made a
         // database outage indistinguishable from an empty address book: the pin
@@ -1027,7 +1039,7 @@ impl Store for PostgresStore {
              WHERE principal = $1 ORDER BY modified_seconds, modified_nanos, id",
         )
         .bind(principal)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|_| StoreError::Unavailable)?;
         for row in rows {
@@ -1049,7 +1061,7 @@ impl Store for PostgresStore {
              ORDER BY modified_seconds, modified_nanos, ciphertext",
         )
         .bind(principal)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|_| StoreError::Unavailable)?;
         for row in rows {
@@ -1071,7 +1083,7 @@ impl Store for PostgresStore {
              WHERE principal = $1 ORDER BY id",
         )
         .bind(principal)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|_| StoreError::Unavailable)?;
         for row in rows {

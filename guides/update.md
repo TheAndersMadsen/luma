@@ -51,6 +51,8 @@ update, starts your previous release again, and checks it. Nothing is lost.
 with the step that failed. The server does not try that release again on its
 own. Fix the cause and run [Update now](#update-now) once.
 
+If the server restarts in the middle of an update, the next night finishes it.
+
 ### Turn automatic updates on or off
 
 A server set up before automatic updates existed has them off. To turn them
