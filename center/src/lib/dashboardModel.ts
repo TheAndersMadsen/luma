@@ -263,18 +263,17 @@ const BUCKET_ORDER: readonly TimelineDateBucket[] = [
   "earlier",
 ] as const;
 
-function startOfLocalDay(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+/** Local midnight `daysBefore` calendar days earlier. A day is 23 or 25 hours at a clock change. */
+function startOfLocalDay(date: Date, daysBefore = 0): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - daysBefore).getTime();
 }
 
 export function classifyTimelineBucket(isoTimestamp: string, now: Date = new Date()): TimelineDateBucket {
   const ts = toTime(isoTimestamp);
   if (ts === 0) return "earlier";
-  const todayStart = startOfLocalDay(now);
-  const dayMs = 24 * 60 * 60 * 1000;
-  if (ts >= todayStart) return "today";
-  if (ts >= todayStart - dayMs) return "yesterday";
-  if (ts >= todayStart - 6 * dayMs) return "this_week";
+  if (ts >= startOfLocalDay(now)) return "today";
+  if (ts >= startOfLocalDay(now, 1)) return "yesterday";
+  if (ts >= startOfLocalDay(now, 6)) return "this_week";
   return "earlier";
 }
 

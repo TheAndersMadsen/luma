@@ -171,14 +171,21 @@ export default function PinEsimPane() {
       try {
         logInfo(SCOPE, "Loading eSIM state");
 
+        // The Pin runs one eSIM operation at a time and refuses a second as
+        // busy, so the EID waits for the profile list to settle.
+        const profilesRequest = usbClient.getEsimProfiles();
+        const eidRequest = profilesRequest
+          .catch(() => undefined)
+          .then(() => usbClient.getEsimEid());
+
         // allSettled, not all: a Pin whose modem is asleep answers three of
         // these and times out on the fourth, and losing the other three to that
         // is how the SPA's predecessor rendered a blank page.
         const [nextSnapshot, profilesResult, eidResult, cellularResult] =
           await Promise.allSettled([
             usbClient.getEsimState(),
-            usbClient.getEsimProfiles(),
-            usbClient.getEsimEid(),
+            profilesRequest,
+            eidRequest,
             usbClient.getCellularServiceStatus(),
           ]);
 
@@ -407,6 +414,18 @@ export default function PinEsimPane() {
     [usbClient, appendEventUnique, finishPendingOperation, loadEsimState],
   );
 
+  /**
+   * Follow a request the Pin accepted. The ref is set here as well as by its
+   * effect: the first poll runs before React commits the state, and a poll that
+   * does not find its own request there stops for good.
+   */
+  function followRequest(action: NonNullable<PendingAction>, requestId: string) {
+    const accepted = { ...action, requestId };
+    pendingActionRef.current = accepted;
+    setPendingAction(accepted);
+    void pollRequestUntilTerminal(requestId);
+  }
+
   async function runProfileMutation(
     action: NonNullable<PendingAction>,
     perform: () => Promise<{ request_id: string }>,
@@ -420,8 +439,7 @@ export default function PinEsimPane() {
 
     try {
       const response = await perform();
-      setPendingAction({ ...action, requestId: response.request_id });
-      void pollRequestUntilTerminal(response.request_id);
+      followRequest(action, response.request_id);
     } catch (error) {
       const message = deviceErrorMessage(error, failureMessage);
       logError(SCOPE, failureMessage, error);
@@ -506,8 +524,7 @@ export default function PinEsimPane() {
       // The activation code is a provisioning credential. Drop the browser copy
       // as soon as the Pin has accepted the request.
       setActivationCode("");
-      setPendingAction({ kind: "download", requestId: response.request_id });
-      void pollRequestUntilTerminal(response.request_id);
+      followRequest({ kind: "download" }, response.request_id);
     } catch (error) {
       const message = deviceErrorMessage(error, "Couldn’t activate this eSIM.");
       logError(SCOPE, "Failed to activate new eSIM", error);

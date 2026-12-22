@@ -251,6 +251,15 @@ export function AiMicChat({
     };
   }, [stopSpeech]);
 
+  const stopTurn = useCallback(() => {
+    streamAbortRef.current?.abort();
+    stopSpeech();
+    setTurns((cur) =>
+      cur.map((t) => (t.streaming ? { ...t, streaming: false, text: t.text || "Stopped." } : t)),
+    );
+    setBusy(false);
+  }, [stopSpeech]);
+
   // Collapsing the floating assistant stops every active audio/input path while
   // keeping the transcript mounted for the next time the wearer opens it.
   useEffect(() => {
@@ -258,11 +267,10 @@ export function AiMicChat({
       window.requestAnimationFrame(() => composerInputRef.current?.focus());
       return;
     }
-    streamAbortRef.current?.abort();
     recognitionRef.current?.abort();
     setListening(false);
-    stopSpeech();
-  }, [active, stopSpeech]);
+    stopTurn();
+  }, [active, stopTurn]);
 
   useEffect(() => {
     if (!voice) stopSpeech();
@@ -286,15 +294,6 @@ export function AiMicChat({
     window.requestAnimationFrame(() => composerInputRef.current?.focus());
   }, [resetNonce, stopSpeech]);
 
-  const stopTurn = useCallback(() => {
-    streamAbortRef.current?.abort();
-    stopSpeech();
-    setTurns((cur) =>
-      cur.map((t) => (t.streaming ? { ...t, streaming: false, text: t.text || "Stopped." } : t)),
-    );
-    setBusy(false);
-  }, [stopSpeech]);
-
   const copyReply = useCallback(async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -310,6 +309,8 @@ export function AiMicChat({
   const speak = useCallback(
     async (text: string): Promise<void> => {
       if (!canSpeakRef.current || !status?.speech || !text.trim() || !liveRef.current) return;
+      // One voice at a time: a second reply replaces the one still playing.
+      stopSpeech();
       const controller = new AbortController();
       speechAbortRef.current = controller;
       const res = await fetch("/api/assistant/speech", {
@@ -345,7 +346,7 @@ export function AiMicChat({
         audio.play().catch(done);
       });
     },
-    [voice, status?.speech],
+    [stopSpeech, status?.speech],
   );
 
   const ask = useCallback(
@@ -466,8 +467,11 @@ export function AiMicChat({
           patch((t) => ({ ...t, streaming: false, text: t.text || msg }));
         }
       } finally {
-        if (streamAbortRef.current === controller) streamAbortRef.current = null;
-        setBusy(false);
+        // A stopped turn can end after the next one has begun.
+        if (streamAbortRef.current === controller) {
+          streamAbortRef.current = null;
+          setBusy(false);
+        }
       }
     },
     [busy, voice, status?.speech, speak, queryClient],
@@ -636,7 +640,7 @@ export function AiMicChat({
                       >
                         {copiedId === t.id ? "Copied" : "Copy"}
                       </button>
-                      {status?.speech && !busy ? (
+                      {status?.speech && voice && !busy ? (
                         <button
                           type="button"
                           className={styles.turnAction}

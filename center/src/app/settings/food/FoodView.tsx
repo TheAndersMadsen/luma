@@ -43,7 +43,7 @@ const QUERY_KEY = ["food-preferences"];
  * read-out live on the Health page ([`TodayTotals`], [`LoggedToday`]).
  */
 export function FoodView() {
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
       const response = await fetch("/api/account/food-preferences", { cache: "no-store" });
@@ -51,6 +51,9 @@ export function FoodView() {
       return (await response.json()) as FoodPreferencesResponse;
     },
     staleTime: 10_000,
+    // The forms below hold unsaved edits. A reread that comes back degraded
+    // would replace them, so the network returning does not trigger one.
+    refetchOnReconnect: false,
   });
 
   if (isLoading) {
@@ -61,7 +64,8 @@ export function FoodView() {
       </>
     );
   }
-  if (isError || !data) {
+  // After a failed reread the last answer still stands, and so do the edits.
+  if (!data) {
     return (
       <StatusMessage tone="warning" onRetry={() => void refetch()}>
         Your food goals couldn&rsquo;t be loaded just now.
