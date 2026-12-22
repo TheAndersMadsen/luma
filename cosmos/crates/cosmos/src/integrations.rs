@@ -766,8 +766,12 @@ impl IntegrationStore {
         drop(config);
     }
 
+    /// Store the tokens a refresh returned for the pairing that spent
+    /// `spent_refresh_token`. The refresh runs without the lock, so the owner may
+    /// have saved another pairing meanwhile; that pairing keeps its own tokens.
     pub fn update_muse_tokens(
         &self,
+        spent_refresh_token: &str,
         access_token: &str,
         refresh_token: &str,
     ) -> Result<(), IntegrationError> {
@@ -775,6 +779,9 @@ impl IntegrationStore {
         let Some(pairing) = current.muse.pairing.as_mut() else {
             return Ok(());
         };
+        if pairing.refresh_token != spent_refresh_token {
+            return Ok(());
+        }
         pairing.access_token = access_token.to_owned();
         pairing.refresh_token = refresh_token.to_owned();
         let next = current.clone();
@@ -956,8 +963,12 @@ pub fn record_muse_status(status: MuseStatus) {
     active().record_muse_status(status);
 }
 
-pub fn update_muse_tokens(access_token: &str, refresh_token: &str) -> Result<(), IntegrationError> {
-    active().update_muse_tokens(access_token, refresh_token)
+pub fn update_muse_tokens(
+    spent_refresh_token: &str,
+    access_token: &str,
+    refresh_token: &str,
+) -> Result<(), IntegrationError> {
+    active().update_muse_tokens(spent_refresh_token, access_token, refresh_token)
 }
 
 /// Read speech readiness written by Center for another Cosmos workload. The
@@ -1212,10 +1223,8 @@ fn update_secret(target: &mut Option<String>, update: Option<String>) {
 fn normalize_assistant_base_url(value: &str) -> String {
     let mut url = value.trim().trim_end_matches('/').to_owned();
     for suffix in ["/chat/completions", "/messages"] {
-        if url.len() > suffix.len() && url[url.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
-        {
-            url.truncate(url.len() - suffix.len());
-            url = url.trim_end_matches('/').to_owned();
+        if let Some(stem) = crate::assistant::llm::strip_url_suffix(&url, suffix) {
+            url = stem.trim_end_matches('/').to_owned();
         }
     }
     url

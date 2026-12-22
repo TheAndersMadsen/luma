@@ -155,7 +155,7 @@ async fn bidi_exchange(
 
 #[tokio::test]
 async fn privacy_location_setting_governs_both_assistant_transports() {
-    let store = MemoryStore::shared();
+    let store = Arc::new(MemoryStore::default()) as SharedStore;
     set_privacy(&store, WEARER, "location", false).await;
     for principal in [WEARER, OTHER] {
         for bidi in [false, true] {
@@ -204,7 +204,7 @@ async fn privacy_location_setting_governs_both_assistant_transports() {
 
 #[tokio::test]
 async fn privacy_location_setting_blocks_raw_location_rpc_provider_paths() {
-    let store = MemoryStore::shared();
+    let store = Arc::new(MemoryStore::default()) as SharedStore;
     set_privacy(&store, WEARER, "location", false).await;
     let svc = service(store, Arc::new(RecordingModel::default()));
     let mut refused: Vec<Status> = Vec::new();
@@ -251,7 +251,7 @@ async fn privacy_location_setting_blocks_raw_location_rpc_provider_paths() {
 
 #[tokio::test]
 async fn privacy_diagnostics_are_opt_in_content_free_and_use_both_transports() {
-    let store = MemoryStore::shared();
+    let store = Arc::new(MemoryStore::default()) as SharedStore;
     for enabled in [false, true] {
         set_privacy(&store, WEARER, "traces", enabled).await;
         for bidi in [false, true] {
@@ -290,7 +290,7 @@ async fn privacy_diagnostics_are_opt_in_content_free_and_use_both_transports() {
 
 #[tokio::test]
 async fn privacy_local_weather_explains_location_off_without_model_or_gps() {
-    let store = MemoryStore::shared();
+    let store = Arc::new(MemoryStore::default()) as SharedStore;
     set_privacy(&store, WEARER, "location", false).await;
     for bidi in [false, true] {
         let model = Arc::new(RecordingModel::default());
@@ -340,7 +340,7 @@ async fn privacy_local_weather_explains_location_off_without_model_or_gps() {
 
 #[tokio::test]
 async fn privacy_quick_action_notes_do_not_keep_automatic_location_when_off() {
-    let store = MemoryStore::shared();
+    let store = Arc::new(MemoryStore::default()) as SharedStore;
     set_privacy(&store, WEARER, "location", false).await;
     let svc = service(store.clone(), Arc::new(RecordingModel::default()));
     svc.function_execution(caller(
@@ -392,7 +392,7 @@ impl ChatModel for ForcedLocationModel {
 
 #[tokio::test]
 async fn privacy_blocks_a_model_invented_location_action_on_both_transports() {
-    let store = MemoryStore::shared();
+    let store = Arc::new(MemoryStore::default()) as SharedStore;
     set_privacy(&store, WEARER, "location", false).await;
     for bidi in [false, true] {
         let model: Arc<dyn ChatModel> = Arc::new(ForcedLocationModel);
@@ -470,7 +470,7 @@ async fn privacy_location_refusal_keeps_explicit_os3_forecast_priority() {
     )
     .unwrap();
     crate::integrations::install(directory.to_str()).unwrap();
-    let store = MemoryStore::shared();
+    let store = Arc::new(MemoryStore::default()) as SharedStore;
     set_privacy(&store, WEARER, "location", false).await;
     let keys = Arc::new(crate::keydirectory::KeyDirectory::in_memory());
     keys.put(
@@ -577,7 +577,7 @@ async fn privacy_location_refusal_keeps_explicit_os3_forecast_priority() {
 
 #[tokio::test]
 async fn custom_instructions_reach_the_model_on_both_transports_and_only_their_run() {
-    let store = MemoryStore::shared();
+    let store = Arc::new(MemoryStore::default()) as SharedStore;
     let request = || pb::SynapseUnderstandingRequest {
         utterance: "Tell me a short joke.".to_owned(),
         ..Default::default()

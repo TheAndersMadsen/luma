@@ -467,7 +467,15 @@ fn deterministic_food_child_message(
             .get("DayCount")
             .and_then(serde_json::Value::as_u64)
             .and_then(|value| u32::try_from(value).ok())?;
-        if object.len() == 1 && simple_food_log_read_days(&latest_user.content) == Some(day_count) {
+        // The summary names foods only. A calorie question goes on to the model,
+        // which answers it from the table's Calories column.
+        if object.len() == 1
+            && simple_food_log_read_days(&latest_user.content) == Some(day_count)
+            && !latest_user
+                .content
+                .to_ascii_lowercase()
+                .contains("calories")
+        {
             let names = stock_food_log_names(&last.content, day_count)?;
             return Some(pb::ChatCompletionMessage {
                 role: "assistant".to_owned(),

@@ -482,7 +482,7 @@ async fn seal_restrictions(
     if !keys.holds(&kid).await? {
         let mut key = [0u8; cosmos_crypto::AES_KEY_LEN];
         rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut key);
-        keys.put(&kid, key).await?;
+        keys.put_if_absent(&kid, key).await?;
     }
     let mut sealed = Vec::with_capacity(restrictions.len());
     for restriction in restrictions {

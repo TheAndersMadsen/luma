@@ -93,6 +93,9 @@ use cosmos_protocol::privacy::grpc::common as commonpb;
 // (`PrivacyClientListener.MAX_BATCH_SIZE`), so a smaller cap silently refused a
 // wearer's revoke/import after about a month of use. Keep headroom above 1,000.
 const MAX_KEY_RPC_BATCH: usize = 1_024;
+/// Kids waiting for the Pin to re-import. Every one of them goes out in a single
+/// `delete_kids` answer, so this stays far below the directory's own capacity.
+const MAX_REESTABLISH_KIDS: usize = 4_096;
 use cosmos_protocol::privacy::grpc::r#pub as pb;
 use pb::public_privacy_service_server::PublicPrivacyService;
 use tonic::{Request, Response, Status};
@@ -529,7 +532,7 @@ impl ReestablishQueue {
             return;
         }
         let mut queue = self.0.lock().expect("reestablish queue poisoned");
-        if !queue.contains(kid) && queue.len() >= crate::keydirectory::MAX_DIRECTORY_KEYS {
+        if !queue.contains(kid) && queue.len() >= MAX_REESTABLISH_KIDS {
             tracing::warn!("channel-key repair queue reached its safe capacity");
             return;
         }
@@ -1727,12 +1730,12 @@ mod tests {
         queue.note_unknown("");
         queue.note_unknown("c1\u{85}");
         queue.note_unknown(&"x".repeat(crate::keydirectory::MAX_DIRECTORY_KID_BYTES + 1));
-        for index in 0..crate::keydirectory::MAX_DIRECTORY_KEYS {
+        for index in 0..MAX_REESTABLISH_KIDS {
             queue.note_unknown(&format!("queued-{index}"));
         }
         queue.note_unknown("one-too-many");
         let queued = queue.delete_kids();
-        assert_eq!(queued.len(), crate::keydirectory::MAX_DIRECTORY_KEYS);
+        assert_eq!(queued.len(), MAX_REESTABLISH_KIDS);
         assert!(!queued.contains(&b"one-too-many".to_vec()));
     }
 

@@ -209,8 +209,10 @@ impl ConversationStore {
         Self { store, keys }
     }
 
+    /// The account comes first, as `U:<sub>/…`, so account deletion recognises
+    /// the key as this wearer's (`public_privacy::kid_user_id`).
     fn kid(account_id: &str) -> String {
-        format!("muse-conversation:{account_id}")
+        format!("{account_id}/muse/conversation")
     }
 
     async fn load(&self, account_id: &str, pairing_digest: &str) -> Option<String> {
@@ -247,7 +249,7 @@ impl ConversationStore {
         if !self.keys.holds(&kid).await? {
             let mut key = [0u8; cosmos_crypto::AES_KEY_LEN];
             rand::rngs::OsRng.fill_bytes(&mut key);
-            self.keys.put(&kid, key).await?;
+            self.keys.put_if_absent(&kid, key).await?;
         }
         if let Some(envelope) = self.keys.seal(&kid, &bytes, CONVERSATION_AAD).await? {
             let _ = self
@@ -634,7 +636,11 @@ async fn resolve_vm(
             )
             .await?;
             if persist_refresh {
-                let _ = crate::integrations::update_muse_tokens(&new_access, &new_refresh);
+                let _ = crate::integrations::update_muse_tokens(
+                    &pairing.refresh_token,
+                    &new_access,
+                    &new_refresh,
+                );
             }
             match fetch_vms_once(api_root, &new_access, deadline).await {
                 FetchVmsOutcome::Ok(vms) => {
@@ -1216,7 +1222,20 @@ impl MuseSession {
             .collect_turn(sub_stream_id, &mut tracker, &mut ndjson_buf, deadline)
             .await;
         self.reset_stream(sub_stream_id, SERVICE_DAEMON).await;
-        reply.map(|r| (r, resolved_session))
+        match reply {
+            // Muse acknowledged the question and named its session, so the wearer
+            // can ask to check on it. Losing the session here would leave that
+            // follow-up with no conversation to check.
+            Err(MuseError::TimedOut) if resolved_session.is_some() => Ok((
+                MuseReply {
+                    text: "Muse is still working on that. Ask me to check on Muse in a moment."
+                        .to_owned(),
+                    working: true,
+                },
+                resolved_session,
+            )),
+            reply => reply.map(|r| (r, resolved_session)),
+        }
     }
 
     async fn observe_status(

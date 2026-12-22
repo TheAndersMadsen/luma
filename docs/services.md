@@ -57,6 +57,10 @@ you leave a page with an unsaved draft.
   thinking budget inside the response limit. Cosmos therefore does not force
   a tool call for such a model, and it raises the request's limit so the
   thinking budget fits and your response limit stays free for the answer.
+  Claude Opus and Sonnet 5.5 and Fable 5.1, and newer ones, refuse a forced
+  tool call at every effort, so Cosmos never forces one there. On **Anthropic
+  API**, Claude 4.6 and newer receive the effort itself with adaptive thinking
+  (**Minimal** is sent as `low`); older models receive a thinking budget.
   **Custom instructions** (optional, up to 1,000 characters) tell the
   assistant how you like answers, such as "Use metric units" or "Keep answers
   short." They are yours rather than a profile's, so switching profiles keeps

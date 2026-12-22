@@ -36,7 +36,11 @@ use std::sync::{Arc, Mutex};
 
 use cosmos_crypto::AES_KEY_LEN;
 
-pub(crate) const MAX_DIRECTORY_KEYS: usize = 4_096;
+/// The stock Pin escrows a fresh key for every notable event and contact it
+/// seals (`services/events.rs`, `services/contacts.rs`) and nothing evicts them,
+/// so this bounds years of ordinary use, not a working set. At the cap the Pin
+/// can no longer seal anything new.
+pub(crate) const MAX_DIRECTORY_KEYS: usize = 262_144;
 pub(crate) const MAX_DIRECTORY_KID_BYTES: usize = 1_024;
 pub(crate) const KEY_DIRECTORY_SCHEMA_LOCK_KEY: i64 = 0x0CA2_2451_0000_0003;
 const KEY_DIRECTORY_MUTATION_LOCK_KEY: i64 = 0x0CA2_2451_0000_0004;
@@ -152,9 +156,28 @@ impl KeyDirectory {
         self.pool.is_some()
     }
 
-    /// Record a key in the sole authority. PostgreSQL-backed instances never
-    /// mirror rows into process memory.
+    /// Record a key in the sole authority, replacing the one under `kid`.
+    /// PostgreSQL-backed instances never mirror rows into process memory.
     pub async fn put(&self, kid: &str, key: [u8; AES_KEY_LEN]) -> Result<(), KeyDirectoryError> {
+        self.insert(kid, key, true).await
+    }
+
+    /// Record a key only when `kid` holds none. Two first writers racing to mint
+    /// one fixed kid both end up sealing under the key that landed first.
+    pub async fn put_if_absent(
+        &self,
+        kid: &str,
+        key: [u8; AES_KEY_LEN],
+    ) -> Result<(), KeyDirectoryError> {
+        self.insert(kid, key, false).await
+    }
+
+    async fn insert(
+        &self,
+        kid: &str,
+        key: [u8; AES_KEY_LEN],
+        replace: bool,
+    ) -> Result<(), KeyDirectoryError> {
         if !valid_directory_kid(kid) {
             return Err(KeyDirectoryError::InvalidKid);
         }
@@ -174,6 +197,9 @@ impl KeyDirectory {
             .bind(kid)
             .fetch_one(&mut *tx)
             .await?;
+            if exists && !replace {
+                return Ok(());
+            }
             if !exists {
                 let (count,) =
                     sqlx::query_as::<_, (i64,)>("SELECT COUNT(*) FROM cosmos_channel_key")
@@ -195,6 +221,9 @@ impl KeyDirectory {
         }
         if self.pool.is_none() {
             let mut memory = self.memory.lock().expect("key directory is not poisoned");
+            if memory.contains_key(kid) && !replace {
+                return Ok(());
+            }
             if !memory.contains_key(kid) && memory.len() >= MAX_DIRECTORY_KEYS {
                 return Err(KeyDirectoryError::DirectoryFull);
             }
