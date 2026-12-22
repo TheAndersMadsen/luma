@@ -1,16 +1,16 @@
 {
   "schemaVersion": 3,
-  "version": "2026-12-20.1",
-  "versionCode": 202612201,
+  "version": "2026-12-22.1",
+  "versionCode": 202612221,
   "signedReleaseSource": {
     "repository": "TheAndersMadsen/luma",
-    "tag": "v0.3.82",
-    "archive": "luma-pin-2026-12-20.1.tar.gz",
-    "size": 19766284,
-    "sha256": "841a50e6d75e24b233147b962c4c6da81ae198e5b0730c57fb0fad5a5998f9c3",
-    "releaseId": "0731eb89c368bcb7a253dc26e53a9866eeffe9f50960839dd09197ac4a66993d",
+    "tag": "v0.3.84",
+    "archive": "luma-pin-2026-12-22.1.tar.gz",
+    "size": 19812424,
+    "sha256": "a72437bca40d8c5bf5490d91d985bb98ebe79d634146194bda091044551a882e",
+    "releaseId": "b5b30d6cc2ff2b6e29c9b0c12e1adcbb6f5885919a53b542ecef783ca52b517d",
     "signerSha256": "d8a64e1c3a1afdc340c4b86feaacb88e2d81d66972afbd58e743b7c5b8d1cbdb",
-    "manifestSha256": "a519182c24217532e733335f4e087035532763b78a3c0ff9ec61f45570a76d31",
-    "receiptsSha256": "215d96d438abf6047ca203519bab8fc8b82e1bea56661c922212675b7f28f24a"
+    "manifestSha256": "bbe14c430e0ae67582464aee17163da0d63f84367f9a4fb88917dfac7c263f11",
+    "receiptsSha256": "c0f0298c429e523602d211797fddcae9f3cd3508a1815e96d5154662ea021b3d"
   }
 }
