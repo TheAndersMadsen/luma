@@ -142,6 +142,14 @@ function validateEnvValue(value) {
   if (typeof value !== 'string' || /[\0\r\n]/.test(value)) {
     throw new Error('configuration values must be a single line without NUL bytes');
   }
+  // Compose cannot read an env file with either of these, and its error prints
+  // the value. The messages here never do.
+  if (/^["']/u.test(value) && (value.length === 1 || !value.endsWith(value[0]))) {
+    throw new Error('the value starts with a quote that it does not close');
+  }
+  if (!value.startsWith("'") && /\$\{[^}]*$/u.test(value)) {
+    throw new Error('the value contains ${ without a closing }');
+  }
   return value;
 }
 

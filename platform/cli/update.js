@@ -23,8 +23,13 @@
 //            then deploy and verify from the old release's folder.
 //
 // `operators/current` names the operator folder of the release this server is
-// configured for. Setup points it at itself, the timer runs through it, and a
-// rollback points it back.
+// configured for. Setup and a confirmed deploy point it at themselves, the
+// timer runs through it, and a rollback points it back.
+//
+// update-in-progress.json exists while an update has moved the configuration
+// but not ended. An update that was cut off (a reboot, a kill) leaves it, and
+// the next run finishes that update. It never rolls back: the server may have
+// run the new release since, and the backup would undo what it saved.
 
 const child = require('node:child_process');
 const crypto = require('node:crypto');
@@ -64,6 +69,7 @@ const REQUEST_FILE = path.join(REQUESTS_DIR, 'update-now');
 const STATUS_FILE = path.join(UPDATES_DIR, 'status.json');
 const DOWNLOADS_DIR = path.join(DATA_DIR, 'update-downloads');
 const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
+const IN_PROGRESS_FILE = path.join(DATA_DIR, 'update-in-progress.json');
 const LOCK_FILE = path.join(DATA_DIR, 'update.lock');
 const GITHUB_TOKEN_FILE = path.join(SECRETS_DIR, 'github-token');
 const UNITS_DIR = path.join(CONFIG_DIR, 'production', 'systemd');
@@ -136,6 +142,23 @@ function pointCurrentOperator(folder) {
     fs.renameSync(temporary, CURRENT_LINK);
   } finally {
     fs.rmSync(temporary, { force: true });
+  }
+}
+
+// A confirmed deploy succeeded from `folder`: this server is that release now,
+// whether an update, an owner, or the documented rollback deployed it.
+function recordDeployedOperator(folder) {
+  pointCurrentOperator(folder);
+  fs.rmSync(IN_PROGRESS_FILE, { force: true });
+}
+
+function readInProgress() {
+  try {
+    const update = JSON.parse(fs.readFileSync(IN_PROGRESS_FILE, 'utf8'));
+    return update?.schemaVersion === 1 ? update : null;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
   }
 }
 
@@ -523,6 +546,28 @@ function updateSource(values, release) {
   return source;
 }
 
+// The release automatic updates do not retry. It outlives `lastUpdate`, which a
+// failed manual retry replaces.
+function rolledBackRelease(status) {
+  if (status?.rolledBack) return status.rolledBack;
+  const last = status?.lastUpdate;
+  return last?.outcome === 'rolled-back' ? { version: last.to, at: last.finishedAt } : null;
+}
+
+// Writes how an update ended for Center.
+function recordOutcome(status, { startedAt, from, to, outcome, message, pinVersion = null, now }) {
+  const last = readStatus() ?? status;
+  const finishedAt = now().toISOString();
+  last.lastUpdate = { startedAt, finishedAt, from, to, outcome, message: publicMessage(message) };
+  if (outcome === 'updated') {
+    last.current = { version: to, tag: `v${to}`, pinVersion };
+    delete last.rolledBack;
+  } else if (outcome === 'rolled-back') {
+    last.rolledBack = { version: to, at: finishedAt };
+  }
+  writeStatus(last);
+}
+
 // Asks the update source for the newest release and records the answer for
 // Center. An unreachable source records `latest: null` and stops.
 async function checkForUpdate(runtime) {
@@ -538,6 +583,7 @@ async function checkForUpdate(runtime) {
     latest: null,
     autoUpdates: values.LUMA_AUTO_UPDATES === 'on' ? 'on' : 'off',
     lastUpdate: previous?.lastUpdate ?? null,
+    ...(rolledBackRelease(previous) ? { rolledBack: rolledBackRelease(previous) } : {}),
   };
   let latest;
   try {
@@ -748,7 +794,7 @@ function assertRunnableFolder(root, release) {
   }
 }
 
-function confirmInstall(latest, current, runtime) {
+function confirmInstall(question, runtime) {
   if (runtime.auto) return;
   if (!(runtime.interactive ?? interactiveTerminal)()) {
     throw new UpdateStopped({
@@ -758,8 +804,7 @@ function confirmInstall(latest, current, runtime) {
       retry: './luma update production at a terminal, or ./luma update production --auto',
     });
   }
-  runtime.write(`Install Luma ${latest.version} now (you have ${current.version})? This backs up the server first, ` +
-    'then deploys the new release; Center pauses for a few minutes. [y/N]');
+  runtime.write(question);
   const answer = (runtime.readLine ?? (() => readTerminalLine('update cancelled')))();
   if (!/^(?:y|yes)$/iu.test(answer.trim())) {
     throw new UpdateStopped({
@@ -778,6 +823,57 @@ function githubToken() {
   return readGithubToken();
 }
 
+function wayBack({ folder, backup, oldFolder }) {
+  return [
+    STOP_LUMA,
+    `cd ${folder} && ./luma restore production --from ${backup} --confirm`,
+    `cd ${oldFolder} && ./luma deploy production --confirm`,
+  ];
+}
+
+function describeUnfinished(update) {
+  return `The update from Luma ${update.from} to ${update.to} that started at ${update.startedAt} has not finished`;
+}
+
+// Deploys and verifies the release a cut-off update had already configured.
+// Returns false when there is nothing to finish: setup never moved the
+// configuration, or the owner has put the old one back since.
+function finishUpdate(update, runtime) {
+  if (readValues().LUMA_RELEASE_ID !== update.revision) {
+    fs.rmSync(IN_PROGRESS_FILE, { force: true });
+    return false;
+  }
+  runtime.write(`${describeUnfinished(update)}.`);
+  confirmInstall(`Finish installing Luma ${update.to} now? This deploys it; Center pauses for a few minutes. [y/N]`, runtime);
+  const record = (outcome, message) => recordOutcome({ schemaVersion: 1 }, { ...update, outcome, message, now: runtime.now });
+  pointCurrentOperator(update.folder);
+  for (const [stage, args] of [
+    ['Prove the deployment plan', ['deploy', 'production', '--dry-run']],
+    ['Deploy the new release', ['deploy', 'production', '--confirm']],
+    ['Verify the new release', ['verify', 'production']],
+  ]) {
+    runtime.write(`== ${stage}: ./luma ${args.join(' ')}`);
+    try {
+      runOperator(update.folder, args);
+    } catch (error) {
+      record('failed', `${stage}: ${error.message}`);
+      throw new UpdateStopped({
+        stage,
+        reason: error.message,
+        state: `This server is configured for Luma ${update.to} and may be partly deployed. ` +
+          `The backup from before the update is ${update.backup}.`,
+        retry: `fix the cause and run cd ${update.folder} && ./luma deploy production --confirm; ` +
+          `or go back to Luma ${update.from}: ${wayBack(update).join('; then ')} (README "Back up and restore")`,
+      });
+    }
+  }
+  record('updated', `Updated from Luma ${update.from} to ${update.to}.`);
+  fs.rmSync(IN_PROGRESS_FILE, { force: true });
+  pruneUpdateBackups(KEPT_UPDATE_BACKUPS);
+  runtime.write(`Luma ${update.to} is installed and passed production verification (backup: ${update.backup}).`);
+  return true;
+}
+
 async function installUpdate(checked, runtime) {
   const { latest, values, status } = checked;
   const release = runtime.release;
@@ -787,20 +883,14 @@ async function installUpdate(checked, runtime) {
   const target = `Luma ${to}`;
   const startedAt = runtime.now();
   let installed = null;
+  // Every ending the updater itself reaches passes through here, so only one
+  // that was cut off leaves the in-progress file behind.
   const record = (outcome, message) => {
-    const last = readStatus() ?? status;
-    last.lastUpdate = {
-      startedAt: startedAt.toISOString(),
-      finishedAt: runtime.now().toISOString(),
-      from,
-      to,
-      outcome,
-      message: publicMessage(message),
-    };
-    if (outcome !== 'failed' && outcome !== 'rolled-back') {
-      last.current = { version: to, tag: `v${to}`, pinVersion: installed?.descriptor.pin.version ?? null };
-    }
-    writeStatus(last);
+    recordOutcome(status, {
+      startedAt: startedAt.toISOString(), from, to, outcome, message,
+      pinVersion: installed?.descriptor.pin.version ?? null, now: runtime.now,
+    });
+    fs.rmSync(IN_PROGRESS_FILE, { force: true });
   };
 
   if (values.LUMA_RELEASE_ID !== release.revision) {
@@ -812,7 +902,8 @@ async function installUpdate(checked, runtime) {
       retry: `Finish the previous update or restore first (./luma setup status names the next step), then ${path.join(CURRENT_LINK, 'luma')} update production`,
     });
   }
-  confirmInstall(latest, current, runtime);
+  confirmInstall(`Install Luma ${to} now (you have ${from})? This backs up the server first, ` +
+    'then deploys the new release; Center pauses for a few minutes. [y/N]', runtime);
   const token = githubToken();
   secureDirectory(DOWNLOADS_DIR);
   const downloads = fs.mkdtempSync(path.join(DOWNLOADS_DIR, `${to}-`));
@@ -860,6 +951,12 @@ async function installUpdate(checked, runtime) {
     for (const [stage, args] of steps) {
       runtime.write(`== ${stage}: ./luma ${args.join(' ')}`);
       if (args[1] === 'production' && args[2] === '--confirm') deployStarted = true;
+      if (args[0] === 'setup') {
+        atomicWrite(IN_PROGRESS_FILE, `${JSON.stringify({
+          schemaVersion: 1, startedAt: startedAt.toISOString(), from, to, revision: installed.descriptor.revision,
+          pinVersion: installed.descriptor.pin.version, folder, oldFolder, backup,
+        }, null, 2)}\n`, 0o600);
+      }
       try {
         runOperator(folder, args);
         if (args[0] === 'setup') pointCurrentOperator(folder);
@@ -876,11 +973,7 @@ async function installUpdate(checked, runtime) {
             retry: `${path.join(CURRENT_LINK, 'luma')} update production`,
           });
         }
-        const back = [
-          STOP_LUMA,
-          `cd ${folder} && ./luma restore production --from ${backup} --confirm`,
-          `cd ${oldFolder} && ./luma deploy production --confirm`,
-        ];
+        const back = wayBack({ folder, backup, oldFolder });
         if (!runtime.auto) {
           throw stopped({
             stage,
@@ -895,9 +988,9 @@ async function installUpdate(checked, runtime) {
         try {
           (runtime.stopLuma ?? stopLuma)();
           runOperator(folder, ['restore', 'production', '--from', backup, '--confirm']);
+          pointCurrentOperator(oldFolder);
           runOperator(oldFolder, ['deploy', 'production', '--confirm']);
           runOperator(oldFolder, ['verify', 'production']);
-          pointCurrentOperator(oldFolder);
         } catch (rollbackError) {
           throw stopped({
             stage: `${stage}, then the return to Luma ${from}`,
@@ -959,6 +1052,17 @@ async function updateProduction(options, overrides = {}) {
     });
   }
   assertRunnableFolder(runtime.root, runtime.release);
+  const unfinished = readInProgress();
+  if (unfinished && options.check) {
+    runtime.write(`${describeUnfinished(unfinished)}; if no update is running, ./luma update production finishes it.`);
+  } else if (unfinished) {
+    // Read again under the lock: the update may have been running until now.
+    const finished = await locked(() => {
+      const update = readInProgress();
+      return update !== null && finishUpdate(update, runtime);
+    });
+    if (finished) return { updated: true };
+  }
   const checked = await checkForUpdate(runtime);
   const { latest, status } = checked;
   const newer = isNewer(latest, status.current);
@@ -969,12 +1073,17 @@ async function updateProduction(options, overrides = {}) {
   runtime.write(`Luma ${latest.version} is available (this server runs ${status.current.version}).`);
   if (latest.notes) runtime.write(latest.notes);
   if (options.check) return { updated: false, status };
-  const last = status.lastUpdate;
-  if (runtime.auto && last?.to === latest.version && last.outcome === 'rolled-back') {
-    runtime.write(`Luma ${latest.version} was rolled back on ${last.finishedAt}, so it is not installed automatically ` +
+  const rolledBack = rolledBackRelease(status);
+  if (runtime.auto && rolledBack?.version === latest.version) {
+    runtime.write(`Luma ${latest.version} was rolled back on ${rolledBack.at}, so it is not installed automatically ` +
       'again; run ./luma update production at a terminal to try it once more.');
     return { updated: false, status };
   }
+  return locked(() => installUpdate(checked, runtime));
+}
+
+// Runs one update at a time.
+async function locked(work) {
   let release;
   try {
     release = acquireLock();
@@ -987,7 +1096,7 @@ async function updateProduction(options, overrides = {}) {
     });
   }
   try {
-    return await installUpdate(checked, runtime);
+    return await work();
   } finally {
     release();
   }
@@ -1034,6 +1143,7 @@ module.exports = {
   parseLatest,
   pointCurrentOperator,
   readGithubToken,
+  recordDeployedOperator,
   renderUpdateUnits,
   reportStopped,
   saveGithubToken,

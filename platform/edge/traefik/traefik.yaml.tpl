@@ -10,6 +10,11 @@ entryPoints:
     address: ":443"
     http:
       middlewares: [strip-internal-identity@file]
+    # Traefik's default gives a whole request 60 seconds to arrive, which cuts
+    # off a Pin video upload on a slow connection.
+    transport:
+      respondingTimeouts:
+        readTimeout: 15m
   # Serves the ping endpoint for the container healthcheck. In v3.6 a
   # config file suppresses the auto-created `traefik` entrypoint and CLI
   # --ping is ignored, so both the entrypoint and ping live here.

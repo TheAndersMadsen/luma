@@ -752,7 +752,12 @@ fi
 
 BOOTSTRAP_TMP="$(mktemp -d)"
 ENV_FILE="$BOOTSTRAP_TMP/no-persisted-secrets"
-trap cleanup EXIT HUP INT TERM
+# A trapped signal does not end the script by itself: without `exit`, Ctrl-C
+# only deleted the working directory and the install went on without it.
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 trap unexpected_failure ERR
 # Functions inherit the ERR trap only with errtrace, so a command that stops
 # inside one (Docker's installer, an operator step) still prints the stop

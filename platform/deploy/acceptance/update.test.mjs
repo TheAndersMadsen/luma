@@ -10,7 +10,12 @@
 // signature is not the key packed in the running operator. A step of the
 // update fails before the configuration moves (nothing to undo) or after it
 // (--auto restores the backup with the release that made it, then deploys and
-// verifies the old release). A rolled-back release is retried every night;
+// verifies the old release). A rolled-back release is retried every night, or
+// again once a manual retry of it has failed. The update is cut off (a reboot,
+// a kill) after the configuration moved, and the next run calls the server up
+// to date although nothing was deployed, or finishes an update the owner has
+// meanwhile undone. The return to the old release fails its verification and
+// `current` keeps naming the new one, so no later update can run;
 // an update runs from a folder that is not the server's operator. And a token
 // or secret path leaks into status.json.
 
@@ -82,7 +87,7 @@ case "$1 $2" in
   "backup production") mkdir -p "$4" && cp "$LUMA_ENV_FILE" "$4/runtime.env" ;;
   "setup production")
     cp "$4" "$LUMA_DATA_DIR/setup-received-pin.tar.gz"
-    sed "s/^LUMA_RELEASE_ID=.*/LUMA_RELEASE_ID=${revision}/" "$LUMA_ENV_FILE" > "$LUMA_ENV_FILE.next"
+    sed -e "s/^LUMA_RELEASE_ID=.*/LUMA_RELEASE_ID=${revision}/" -e "s/^LUMA_RELEASE_VERSION=.*/LUMA_RELEASE_VERSION=${who === "new" ? NEW.version : OLD.version}/" "$LUMA_ENV_FILE" > "$LUMA_ENV_FILE.next"
     cat "$LUMA_ENV_FILE.next" > "$LUMA_ENV_FILE" && rm -f "$LUMA_ENV_FILE.next" ;;
   "restore production") cat "$4/runtime.env" > "$LUMA_ENV_FILE" ;;
 esac
@@ -511,6 +516,124 @@ test("--auto puts the old release back when the new one fails verification, and 
   assert.equal(github.requests.length, requests);
   assert.deepEqual(log(), []);
   assert.equal(status().lastUpdate.outcome, "rolled-back", "a check keeps the last update");
+});
+
+// Cuts an update off the way a reboot does: nothing after `line` runs, and
+// nothing reports a failed step.
+async function cutOffAt(line, github) {
+  const night = runtime({ fetch: github.fetch });
+  const write = night.overrides.write;
+  night.overrides.write = (text) => {
+    if (text.startsWith(line)) throw new Error("power lost");
+    write(text);
+  };
+  await update.updateProduction({ check: false, auto: true }, night.overrides)
+    .then(() => assert.fail("the update was not cut off"), (failure) => assert.match(failure.message, /power lost/u));
+  fs.rmSync(LOG, { force: true });
+}
+
+// The operator the timers run after setup moved the server to the new release.
+function newRuntime(overrides = {}) {
+  return runtime({
+    root: path.join(OPERATORS, NEW.version),
+    release: {
+      version: NEW.version, revision: NEW.revision, source: { tag: `v${NEW.version}` },
+      pin: { version: NEW.pin }, updateSource: null,
+    },
+    ...overrides,
+  });
+}
+
+test("an update cut off after the configuration moved is finished by the next run, not called up to date", { skip: !cosign }, async () => {
+  freshServer();
+  answer = releaseAnswer();
+  const github = fakeGitHub(releaseFiles(keys));
+  await cutOffAt("== Deploy the new release", github);
+  assert.match(fs.readFileSync(ENV, "utf8"), new RegExp(`^LUMA_RELEASE_ID=${NEW.revision}$`, "mu"));
+
+  const check = newRuntime({ fetch: github.fetch });
+  await update.updateProduction({ check: true, auto: false }, check.overrides);
+  assert.match(check.lines.join("\n"), /The update from Luma 1\.0\.0 to 1\.1\.0 that started at .+ has not finished/u);
+  assert.deepEqual(log(), [], "a check runs no operator command");
+
+  // It cannot finish while the cause lasts, says so, and tries again.
+  fs.writeFileSync(path.join(DATA, "fail-at"), "new deploy production --confirm");
+  const error = await update.updateProduction({ check: false, auto: true }, newRuntime({ fetch: github.fetch }).overrides)
+    .then(() => assert.fail("the update succeeded"), (failure) => failure);
+  assert.match(stopped(error), /^Update stopped · Deploy the new release$/mu);
+  assert.match(stopped(error), /Safe retry: .+ restore production --from .+ --confirm; then cd .+\/operators\/1\.0\.0 /u);
+  assert.doesNotMatch(log().join("\n"), /docker stop|restore/u, "a backup from another day is never restored unasked");
+  assert.equal(status().lastUpdate.outcome, "failed");
+  fs.rmSync(path.join(DATA, "fail-at"));
+  fs.rmSync(LOG);
+
+  // A dead update source does not keep the server half-updated.
+  answer = null;
+  const requests = github.requests.length;
+  const result = await update.updateProduction({ check: false, auto: true }, newRuntime({ fetch: github.fetch }).overrides);
+  assert.equal(result.updated, true);
+  assert.deepEqual(log(), ["new deploy production --dry-run", "new deploy production --confirm", "new verify production"]);
+  assert.equal(github.requests.length, requests, "the verified release is already unpacked");
+  assert.equal(status().lastUpdate.outcome, "updated");
+  assert.equal(status().current.version, NEW.version);
+
+  fs.rmSync(LOG);
+  answer = releaseAnswer();
+  const done = newRuntime({ fetch: github.fetch });
+  await update.updateProduction({ check: false, auto: true }, done.overrides);
+  assert.match(done.lines.at(-1), /^Luma 1\.1\.0 is up to date/u);
+  assert.deepEqual(log(), []);
+});
+
+test("a cut-off update the owner has undone is not finished behind their back", { skip: !cosign }, async () => {
+  freshServer();
+  answer = releaseAnswer();
+  const github = fakeGitHub(releaseFiles(keys));
+  const before = fs.readFileSync(ENV, "utf8");
+  await cutOffAt("== Deploy the new release", github);
+  // The documented way back: restore, then deploy from the old folder, which
+  // points `current` at it.
+  fs.writeFileSync(ENV, before);
+  update.pointCurrentOperator(path.join(OPERATORS, OLD.version));
+  answer = releaseAnswer(OLD.version);
+  const night = runtime({ fetch: github.fetch });
+  await update.updateProduction({ check: false, auto: true }, night.overrides);
+  assert.match(night.lines.at(-1), /^Luma 1\.0\.0 is up to date/u);
+  assert.deepEqual(log(), []);
+});
+
+test("a failed manual retry does not make the nights retry a rolled-back release", { skip: !cosign }, async () => {
+  freshServer();
+  answer = releaseAnswer();
+  fs.writeFileSync(path.join(DATA, "fail-at"), "new verify production");
+  const github = fakeGitHub(releaseFiles(keys));
+  await update.updateProduction({ check: false, auto: true }, runtime({ fetch: github.fetch }).overrides)
+    .then(() => assert.fail("a failed release stayed installed"), () => undefined);
+  const offline = fakeGitHub(fs.mkdtempSync(path.join(temporary, "empty-")));
+  await update.updateProduction({ check: false, auto: false }, runtime({
+    fetch: offline.fetch, interactive: () => true, readLine: () => "yes",
+  }).overrides).then(() => assert.fail("installed a release GitHub did not serve"), () => undefined);
+  assert.equal(status().lastUpdate.outcome, "failed");
+  fs.rmSync(LOG);
+  const night = runtime({ fetch: github.fetch });
+  assert.equal((await update.updateProduction({ check: false, auto: true }, night.overrides)).updated, false);
+  assert.match(night.lines.at(-1), /Luma 1\.1\.0 was rolled back on .+, so it is not installed automatically again/u);
+  assert.deepEqual(log(), []);
+});
+
+test("current names the old release once it is restored, even when its verification then fails", { skip: !cosign }, async () => {
+  freshServer();
+  answer = releaseAnswer();
+  // Both releases fail verification, as with an outage outside Luma.
+  const luma = path.join(OPERATORS, OLD.version, "luma");
+  fs.writeFileSync(luma, `${fs.readFileSync(luma, "utf8")}[ "$1" != verify ]\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(DATA, "fail-at"), "new verify production");
+  const github = fakeGitHub(releaseFiles(keys));
+  const error = await update.updateProduction({ check: false, auto: true }, runtime({ fetch: github.fetch }).overrides)
+    .then(() => assert.fail("the update succeeded"), (failure) => failure);
+  assert.match(stopped(error), /returning to Luma 1\.0\.0 also failed/u);
+  assert.match(fs.readFileSync(ENV, "utf8"), new RegExp(`^LUMA_RELEASE_ID=${OLD.revision}$`, "mu"));
+  assert.equal(fs.realpathSync(path.join(OPERATORS, "current")), path.join(OPERATORS, OLD.version));
 });
 
 test("without --auto a failure after the configuration moved names the way forward and the way back", { skip: !cosign }, async () => {

@@ -71,6 +71,11 @@ was restored**. The server does not try that release again by itself, but it
 installs the next newer release as usual. A failure before that point
 changes nothing at all.
 
+If the update is cut off after that point, by a reboot for example, the next
+run finishes it: it deploys and verifies the release that was already set up.
+It does not restore the backup by itself, because the server may have run the
+new release since.
+
 #### Update now
 
 On the server, run:
@@ -89,7 +94,7 @@ backup and both ways forward: fix the problem and deploy again, or return to
 the previous release as in [Back up and restore](#back-up-and-restore).
 
 `operators/current` points at the release your server is set up for. Every
-setup moves it. `update production` refuses to run from any other release
+setup and every confirmed deploy moves it. `update production` refuses to run from any other release
 folder and names the right command instead. With a custom `LUMA_DATA_DIR`,
 `operators/` is in that folder. A server on a release from before
 `update production` existed takes one update [by hand](#by-hand) first.
