@@ -2264,6 +2264,11 @@ impl SpotifyService {
             return Ok(());
         }
         if let Ok(stored) = load_auth(&self.inner.auth_path) {
+            // As in `restore_saved_session_in_transition`: the player and
+            // buffers left here are bound to the invalid session.
+            let username = stored.credentials.username.clone();
+            self.stop_runtime_for_reconnect(RuntimeState::Ready { username })
+                .await;
             self.connect_saved(stored, generation).await?;
         }
         Ok(())
@@ -2843,7 +2848,13 @@ impl SpotifyService {
             runtime.tracks.insert(track.id.clone(), track.clone());
         }
         while runtime.tracks.len() > MAX_TRACK_CACHE {
-            let Some(key) = runtime.tracks.keys().next().cloned() else {
+            // Never one of the tracks being cached: the Pin plays those next.
+            let Some(key) = runtime
+                .tracks
+                .keys()
+                .find(|id| !tracks.iter().any(|track| track.id == **id))
+                .cloned()
+            else {
                 break;
             };
             runtime.tracks.remove(&key);

@@ -63,16 +63,20 @@ fn load_or_create_secret_key(
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
+            // Written aside and renamed: a crash must not leave a partial key,
+            // which every later start would refuse.
+            let temporary = path.with_extension("tmp");
             let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
+            options.write(true).create(true).truncate(true);
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt as _;
                 options.mode(0o600);
             }
-            let mut file = options.open(path)?;
+            let mut file = options.open(&temporary)?;
             file.write_all(&secret_key.to_bytes())?;
             file.sync_all()?;
+            std::fs::rename(&temporary, path)?;
             Ok(secret_key)
         }
         Err(error) => Err(error.into()),

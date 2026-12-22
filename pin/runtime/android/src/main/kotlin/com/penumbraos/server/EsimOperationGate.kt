@@ -288,9 +288,17 @@ internal class EsimOperationGate {
     @Synchronized
     fun activeBindingForTest(): EsimOperationBinding? = active
 
+    /**
+     * The hook redacts the ICCID from every event (EsimEventEmitter, R-006), and
+     * the operation token already ties the event to its request. An ICCID that is
+     * present must still be the requested one.
+     */
+    private fun iccidMatches(reported: String?, binding: EsimOperationBinding): Boolean =
+        reported == null || reported == binding.iccid
+
     private fun actionStartedMatches(payload: JSONObject?, binding: EsimOperationBinding): Boolean {
         val extras = payload?.optJSONObject("extras") ?: return false
-        return nullableString(extras, "iccid") == binding.iccid &&
+        return iccidMatches(nullableString(extras, "iccid"), binding) &&
             nullableString(extras, "nickname") == binding.nickname &&
             (extras.opt("activationCodeProvided") as? Boolean) == binding.activationCodeProvided
     }
@@ -301,7 +309,7 @@ internal class EsimOperationGate {
             return false
         }
         if (!EsimRequestProtocol.isDownloadAction(binding.action) &&
-            nullableString(payload, "target_iccid") != binding.iccid
+            !iccidMatches(nullableString(payload, "target_iccid"), binding)
         ) {
             return false
         }

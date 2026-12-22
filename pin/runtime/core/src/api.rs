@@ -575,7 +575,26 @@ async fn update_settings(
             .into_response();
     }
 
-    let _update_guard = state.config_update_lock.lock().await;
+    // One detached transaction, as in `api/spotify.rs`: the file, the vault, and
+    // the live config converge even when the caller disconnects. The lock is
+    // taken first so requests keep their order.
+    let update_guard = state.config_update_lock.clone().lock_owned().await;
+    tokio::spawn(update_settings_transaction(state, body, update_guard))
+        .await
+        .unwrap_or_else(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "settings update did not complete; reload settings before retrying",
+            )
+                .into_response()
+        })
+}
+
+async fn update_settings_transaction(
+    state: ApiState,
+    body: UpdateSettingsRequest,
+    _update_guard: tokio::sync::OwnedMutexGuard<()>,
+) -> Response {
     let original_config = state.shared_config.read().await.clone();
     let mut config = original_config.clone();
 

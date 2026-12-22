@@ -146,13 +146,15 @@ object ServerRuntime {
                 }
 
                 val exitCode = proc.waitFor()
+                Log.w(TAG, "Server process exited with code $exitCode")
                 synchronized(stateLock) {
+                    // After stop() or restart() this process is no longer the
+                    // current one, and its successor may already be running.
                     if (process === proc) {
                         process = null
+                        notifyState(false)
                     }
                 }
-                Log.w(TAG, "Server process exited with code $exitCode")
-                notifyState(false)
 
                 if (desiredRunning.get()) {
                     Thread.sleep(RESTART_DELAY_MS)
