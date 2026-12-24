@@ -35,6 +35,9 @@ const PERMITTED = new Map([
   ["android.permission.ACCESS_COARSE_LOCATION", "dangerous"],
   ["android.permission.ACCESS_FINE_LOCATION", "dangerous"],
   ["android.permission.ACCESS_NETWORK_STATE", "normal"],
+  // Android 12's runtime Bluetooth permissions (NEARBY_DEVICES group).
+  ["android.permission.BLUETOOTH_ADVERTISE", "dangerous"],
+  ["android.permission.BLUETOOTH_CONNECT", "dangerous"],
   ["android.permission.CHANGE_WIFI_MULTICAST_STATE", "normal"],
   ["android.permission.CHANGE_WIFI_STATE", "normal"],
   ["android.permission.FOREGROUND_SERVICE", "normal"],

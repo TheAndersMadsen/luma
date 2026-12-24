@@ -35,6 +35,7 @@ interoperability identifiers.
 - [Architecture](docs/architecture.md): components, data ownership, how the Pin talks to Luma
 - [The assistant runtime](docs/assistant.md): routes, deadlines, policy, music rules
 - [Luma Palm Gestures](docs/palm-gestures.md): opt-in wireless 3D palm finger shortcuts, volume dial, two-hand pinch, and custom prompt
+- [The companion link](docs/companion.md): pairing a phone app over Bluetooth Low Energy and the `luma-companion-v1` protocol
 - [App privacy](docs/privacy.md): what each app sees and sends
 
 ## How-to guides

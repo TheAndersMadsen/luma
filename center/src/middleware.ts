@@ -46,7 +46,7 @@ const PROTECTED_PAGE_PATTERNS = [
   /^\/settings\/account(?:\/(?:details|devices|features|music|orders|security|services))?$/u,
   /^\/devices$/u,
   /^\/settings\/pin$/u,
-  /^\/settings\/pin\/(?:activity|contacts|diagnostics|esim|fitness|flags|gallery|install|provision|server|services|setup)$/u,
+  /^\/settings\/pin\/(?:activity|companion|contacts|diagnostics|esim|fitness|flags|gallery|install|provision|server|services|setup)$/u,
   /^\/settings\/pin\/conversations(?:\/[^/]+)?$/u,
   /^\/settings\/pin\/gallery\/[^/]+$/u,
   /^\/admin$/u,

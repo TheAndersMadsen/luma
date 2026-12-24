@@ -125,10 +125,12 @@ class ServerService : Service() {
             SpotifyBridgeRuntime.configure(esimBridgeToken, httpPort)
             ServerRuntime.start(applicationContext, configPath, esimBridgeToken)
             deviceStatusReporter.start()
+            CompanionLinkService.start(applicationContext, configPath)
             updateNotification("On-device server running")
         } catch (t: Throwable) {
             SpotifyBridgeRuntime.clear()
             CenterUsbBridge.stop()
+            CompanionLinkService.stop()
             try {
                 ServerRuntime.stop()
             } catch (_: Throwable) {
@@ -159,6 +161,7 @@ class ServerService : Service() {
             Log.w(TAG, "Failed to stop runtime cleanly", t)
         }
         CenterUsbBridge.stop()
+        CompanionLinkService.stop()
         EsimBridgeServer.stop()
         SettingsGlobalBridgeServer.stop()
         EsimSocketServer.stop()

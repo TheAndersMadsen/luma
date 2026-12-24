@@ -48,7 +48,7 @@ describe("public discovery middleware", () => {
   it("keeps every real private page behind authentication", async () => {
     const privatePaths = [
       "/captures", "/captures/id", "/notes", "/notes/id", "/my-data/music",
-      "/settings", "/settings/account/music", "/settings/account/services", "/settings/account/security", "/settings/pin/activity",
+      "/settings", "/settings/account/music", "/settings/account/services", "/settings/account/security", "/settings/pin/activity", "/settings/pin/companion",
       "/settings/pin/conversations/id", "/settings/pin/gallery/id", "/talk",
       // The stock /devices link and the food page, like every other settings page.
       "/devices", "/settings/food",

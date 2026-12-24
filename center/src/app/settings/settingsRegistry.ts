@@ -196,6 +196,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         keywords: ["health", "steps", "activity", "exercise", "workouts"],
       },
       {
+        title: "Companion app",
+        label: "Companion app",
+        href: "/settings/pin/companion",
+        description: "Pair the Luma phone app with your Pin over Bluetooth.",
+        scope: "device",
+        testid: "menu-pin-companion-link",
+        keywords: ["phone", "iphone", "ios", "bluetooth", "ble", "pair", "qr", "app"],
+      },
+      {
         title: "Pin local settings",
         label: "Pin local settings",
         href: "/settings/pin/server",

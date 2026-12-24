@@ -408,3 +408,12 @@
     margin-bottom: 10px;
   }
 }
+
+/* A QR code needs a white quiet zone whatever the theme. */
+.qrWrap {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  border-radius: var(--luma-radius-surface);
+  background: var(--luma-colors-white);
+}
