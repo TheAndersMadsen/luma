@@ -8,7 +8,7 @@ this whole link is Luma's own design. The stock Pin only ever bonded to an
 iPhone to read its notifications for Catch Me Up; that path is unchanged.
 
 Today the link carries the Pin's battery and booster charge and its
-temperature unit. The phone app itself is not in this repository yet.
+temperature unit. The iPhone app is in `companion/ios`.
 
 ## Pair a phone
 
@@ -24,6 +24,29 @@ removes the key.
 An unpaired Pin does not advertise and opens no Bluetooth service. A paired
 Pin advertises in low-power mode while its Bluetooth is on. Device Services
 notices pairing, unpairing, and Bluetooth turning on or off within 15 seconds.
+
+## The iPhone app
+
+The app shows the Pin's battery and booster charge, connects and reconnects
+in the background, and changes the temperature unit. **Stop link** ends the
+connection and keeps the pairing; **Unpair** in the app forgets the key on the
+phone only, so also choose **Unpair** in Center to end that phone's access on
+the Pin. Its Gallery, Requests, and Notes shortcuts open those pages of your
+Center in the browser once you enter its address; the app holds no cloud data
+or sign-in of its own.
+
+The app is not on the App Store. Build it from `companion/ios` on a Mac with
+Xcode and install it on your own iPhone with your Apple developer account:
+
+```sh
+cd companion/ios
+swift test                       # the protocol tests, no simulator needed
+open LumaCompanion.xcodeproj     # choose your team, then run on your iPhone
+```
+
+The pairing key is kept in the iPhone's Keychain, on that device only.
+Bluetooth does not work in the iOS Simulator, so the link itself can only be
+tried on a real iPhone and Pin.
 
 ## What the link trusts
 
@@ -43,8 +66,9 @@ serves a fixed list of operations and refuses everything else.
 
 This is what a phone app implements. The Pin's side is
 `CompanionLinkProtocol.kt` and `CompanionLinkService.kt` in
-`pin/runtime/android`, and `CompanionLinkProtocolTest.kt` holds reference
-vectors computed independently of that code.
+`pin/runtime/android`, and the phone's side is `LumaCompanionKit` in
+`companion/ios`. Both sides' tests hold the same reference vectors, computed
+independently of either.
 
 ### Bluetooth service
 
