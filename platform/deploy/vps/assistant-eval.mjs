@@ -836,6 +836,7 @@ export const ASSISTANT_CASES = Object.freeze([
     ["pin-phone-number", "What is my phone number?", "GetPhoneNumber", {}],
     ["pin-serial-number", "What is my serial number?", "GetSerialNumber", {}],
     ["pin-current-location", "Where am I?", "GetCurrentLocation", {}],
+    ["pin-song-recognition", "What song is this?", "PlaySound", { Reason: "luma.identify-song" }],
   ].map(([id, prompt, action, input]) => Object.freeze({
     id,
     prompt,

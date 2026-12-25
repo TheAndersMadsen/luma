@@ -58,6 +58,16 @@ http:
       priority: 130
       tls:
         certResolver: letsencrypt
+    # The Pin's signed recording for "what song is this", verified by Cosmos
+    # like the status report.
+    device-music:
+      entryPoints: [websecure]
+      rule: "Host(`@@PUBLIC_DOMAIN@@`) && Method(`POST`) && Path(`/device-music/v1/recognize`)"
+      service: ai-bus
+      middlewares: [secure-headers]
+      priority: 130
+      tls:
+        certResolver: letsencrypt
     center:
       entryPoints: [websecure]
       rule: "Host(`@@PUBLIC_DOMAIN@@`)"

@@ -56,6 +56,7 @@ struct SearchIntegrationView {
     perplexity_model: Option<String>,
     wolfram_configured: bool,
     weather_configured: bool,
+    audd_configured: bool,
 }
 
 #[derive(Serialize)]
@@ -189,6 +190,7 @@ pub(super) enum IntegrationTestTarget {
     Maps,
     Weather,
     Wolfram,
+    Audd,
     Speech,
     OpenFoodFacts,
     Os3,
@@ -205,6 +207,7 @@ impl IntegrationTestTarget {
             Self::Maps => config.maps.google_maps_key.is_some(),
             Self::Weather => config.search.weather_api_key.is_some(),
             Self::Wolfram => config.search.wolfram_app_id.is_some(),
+            Self::Audd => config.search.audd_api_token.is_some(),
             Self::Speech => {
                 config.speech.azure_key.is_some() && config.speech.azure_region.is_some()
             }
@@ -223,6 +226,7 @@ impl IntegrationTestTarget {
             Self::Maps => "Google Maps returned nearby places and a route.",
             Self::Weather => "Pirate Weather returned current conditions.",
             Self::Wolfram => "Wolfram|Alpha answered successfully.",
+            Self::Audd => "AudD accepted the token.",
             Self::Speech => "Azure Speech returned audio.",
             Self::OpenFoodFacts => "Open Food Facts sign-in succeeded.",
             // When OS3 names the agent, the test says "Connected to OS3 as …".
@@ -452,6 +456,7 @@ pub(super) async fn integrations_view(
             perplexity_model: config.search.perplexity_model,
             wolfram_configured: config.search.wolfram_app_id.is_some(),
             weather_configured: config.search.weather_api_key.is_some(),
+            audd_configured: config.search.audd_api_token.is_some(),
         },
         maps: MapsIntegrationView {
             configured: config.maps.google_maps_key.is_some(),
@@ -648,6 +653,15 @@ pub(super) async fn test_integration(
         IntegrationTestTarget::Wolfram => {
             Box::pin(async { crate::backends::wolfram::query("2 + 2").await.is_ok() })
         }
+        // Two seconds of silence match no song, so "no result" is AudD
+        // accepting the token; a refused token is `NotConfigured`.
+        IntegrationTestTarget::Audd => Box::pin(async {
+            let silence = vec![0u8; crate::backends::music_recognition::MIN_PCM_BYTES];
+            matches!(
+                crate::backends::music_recognition::identify(&silence).await,
+                Ok(_) | Err(crate::backends::BackendError::NoResult)
+            )
+        }),
         IntegrationTestTarget::Speech => Box::pin(async {
             let Ok(Some(client)) = AzureSpeechClient::from_configuration() else {
                 return false;

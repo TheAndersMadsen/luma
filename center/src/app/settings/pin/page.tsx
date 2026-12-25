@@ -58,6 +58,11 @@ const CONSOLE_PANES: ReadonlyArray<{ href: string; label: string; desc: string }
     label: "Fitness",
     desc: "Workouts stored locally on this Pin.",
   },
+  {
+    href: "/settings/pin/companion",
+    label: "Companion app",
+    desc: "Pair the Luma phone app with this Pin over Bluetooth.",
+  },
 ];
 
 export default function ConnectPinPage() {

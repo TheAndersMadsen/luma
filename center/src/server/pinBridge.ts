@@ -505,7 +505,8 @@ const REMOTE_PIN_ROUTES: ReadonlyArray<readonly [method: string, pathname: strin
  * The Pin's device-local namespaces. Their other routes (settings, setup,
  * fitness, the event stream, the Iroh ticket) exist on the Pin but only over
  * USB. Captures, contacts, notes and assistant history live in Cosmos, so the
- * Pin's own copies of them are in no list here.
+ * Pin's own copies of them are in no list here. Companion pairing stays on
+ * USB by design: reading a pairing key takes the Pin in hand.
  */
 const DEVICE_LOCAL_NAMESPACES = [
   "/api/health",
@@ -517,6 +518,7 @@ const DEVICE_LOCAL_NAMESPACES = [
   "/api/fitness",
   "/api/spotify",
   "/api/iroh",
+  "/api/companion",
 ] as const;
 
 function pathnameOf(path: string): string | null {

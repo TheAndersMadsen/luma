@@ -251,6 +251,11 @@ Celsius. The assistant's spoken weather answers name both units unless your
 custom instructions (**Settings → Assistant & voice**) pick one, such as "Use
 Fahrenheit".
 
+**Settings → Advanced → Companion app** pairs the Luma phone app with the Pin
+over Bluetooth Low Energy. It works only over USB and shows the pairing code
+once. [The companion link](companion.md) explains what a paired phone can
+reach.
+
 Captures, contacts, and assistant history come from Cosmos. The old Pin pages
 for them open **Captures**, **Settings → Contacts**, and **My Data** instead.
 Each contact's **Trusted** setting decides who may call the Pin. Center holds

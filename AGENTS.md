@@ -41,6 +41,12 @@ small, and finish with evidence.
 - `pin/`: the five companion APKs, Device Installer, Rust runtime, and bridge.
   `pin/ghostlock/` is a vendored dock helper: keep it pristine (see its
   `UPSTREAM.md`) and put Luma integration in `platform/cli/pin-dock.js`.
+- `companion/ios/`: the Luma phone app (SwiftUI) and `LumaCompanionKit`, its
+  half of the `luma-companion-v1` Bluetooth link. The Pin's half is
+  `CompanionLink*.kt` in `pin/runtime/android`; `docs/companion.md` is the wire
+  reference, and both halves' tests pin the same reference vectors, so change
+  the wire in all three together. It needs a Mac with Xcode (`swift test` and
+  `xcodebuild`); no `./luma` check builds it.
 - `platform/`: the `./luma` CLI, Compose files, edge templates, release
   packaging, deploy scripts, and the Bun acceptance tests.
 - `contracts/`: the stock wire protos, the operator setup contract, and the

@@ -316,6 +316,7 @@ type IntegrationsView = {
     perplexity_model: string | null;
     wolfram_configured: boolean;
     weather_configured: boolean;
+    audd_configured: boolean;
   };
   maps: { configured: boolean };
   speech: {
@@ -381,6 +382,7 @@ type SecretName =
   | "serpapiKey"
   | "perplexityKey"
   | "wolframAppId"
+  | "auddApiToken"
   | "weatherApiKey"
   | "googleMapsKey"
   | "azureKey"
@@ -400,6 +402,7 @@ type IntegrationTestTarget =
   | "maps"
   | "weather"
   | "wolfram"
+  | "audd"
   | "speech"
   | "open_food_facts"
   | "os3"
@@ -486,6 +489,7 @@ const EMPTY_SECRETS: SecretDraft = {
   serpapiKey: null,
   perplexityKey: null,
   wolframAppId: null,
+  auddApiToken: null,
   weatherApiKey: null,
   googleMapsKey: null,
   azureKey: null,
@@ -945,6 +949,7 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
         ...(secrets.perplexityKey === null ? {} : { perplexity_api_key: secrets.perplexityKey }),
         ...(secrets.wolframAppId === null ? {} : { wolfram_app_id: secrets.wolframAppId }),
         ...(secrets.weatherApiKey === null ? {} : { weather_api_key: secrets.weatherApiKey }),
+        ...(secrets.auddApiToken === null ? {} : { audd_api_token: secrets.auddApiToken }),
       },
       maps: secrets.googleMapsKey === null ? {} : { google_maps_key: secrets.googleMapsKey },
       speech: {
@@ -1648,6 +1653,7 @@ export function CosmosServicesCard({ operator }: { operator: boolean }) {
             <SecretField label="Google Maps key" detail="Places, geocoding and directions." configured={view.maps.configured} value={secrets.googleMapsKey} onChange={(value) => secret("googleMapsKey", value)} onRemove={() => removeSecret("googleMapsKey")} action={testControl("maps", "Google Maps", !secretReady("googleMapsKey", view.maps.configured))} />
             <SecretField label="Weather API key" detail="Pirate Weather forecasts." configured={view.search.weather_configured} value={secrets.weatherApiKey} onChange={(value) => secret("weatherApiKey", value)} onRemove={() => removeSecret("weatherApiKey")} action={testControl("weather", "Pirate Weather", !secretReady("weatherApiKey", view.search.weather_configured))} />
             <SecretField label="Wolfram App ID" detail="Computational knowledge queries." configured={view.search.wolfram_configured} value={secrets.wolframAppId} onChange={(value) => secret("wolframAppId", value)} onRemove={() => removeSecret("wolframAppId")} action={testControl("wolfram", "Wolfram|Alpha", !secretReady("wolframAppId", view.search.wolfram_configured))} />
+            <SecretField label="AudD API token" detail="Names the song playing around you." configured={view.search.audd_configured} value={secrets.auddApiToken} onChange={(value) => secret("auddApiToken", value)} onRemove={() => removeSecret("auddApiToken")} action={testControl("audd", "AudD", !secretReady("auddApiToken", view.search.audd_configured))} />
           </details>
 
           <details className={styles.integrationGroup}>

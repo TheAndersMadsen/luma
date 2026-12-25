@@ -272,6 +272,37 @@ export class PinClient {
     return { ticket, node_id: nodeId };
   }
 
+  /** Whether a phone is paired for the companion Bluetooth link. USB only. */
+  async companionStatus(signal?: AbortSignal): Promise<{ paired: boolean }> {
+    const response = await this.request<unknown>("/api/companion", undefined, signal);
+    const paired = (response as { paired?: unknown } | null)?.paired;
+    if (typeof paired !== "boolean") {
+      throw new Error("The Pin returned an invalid companion status.");
+    }
+    return { paired };
+  }
+
+  /**
+   * Creates the companion pairing key, replacing any earlier one, and returns
+   * the `luma-pin://pair` URI the phone app scans. The Pin shows it only here.
+   */
+  async createCompanionPairing(signal?: AbortSignal): Promise<string> {
+    const response = await this.request<unknown>(
+      "/api/companion/pairing",
+      { method: "POST" },
+      signal,
+    );
+    const uri = (response as { pairing_uri?: unknown } | null)?.pairing_uri;
+    if (typeof uri !== "string" || !/^luma-pin:\/\/pair\?v=1&key=[0-9a-f]{64}$/u.test(uri)) {
+      throw new Error("The Pin returned an invalid pairing code.");
+    }
+    return uri;
+  }
+
+  deleteCompanionPairing(signal?: AbortSignal) {
+    return this.request<void>("/api/companion/pairing", { method: "DELETE" }, signal);
+  }
+
   async listFitnessSessions(
     signal?: AbortSignal,
   ): Promise<FitnessSessionsResponse> {

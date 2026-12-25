@@ -7,6 +7,7 @@
 mod acceptance;
 mod activity;
 mod auth;
+mod companion;
 mod contacts;
 mod conversations;
 mod dev;
@@ -148,6 +149,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/settings", put(update_settings))
         .nest("/api/activity", activity::router())
         .nest("/api", conversations::router())
+        .nest("/api/companion", companion::router())
         .nest("/api", esim::router())
         .route("/api/feature-flags", get(feature_flags::get_feature_flags))
         .route(

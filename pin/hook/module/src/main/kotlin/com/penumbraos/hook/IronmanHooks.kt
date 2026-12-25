@@ -130,6 +130,10 @@ object IronmanHooks {
         // Export finalized stock fitness files without changing tracker cleanup.
         FitnessHistoryHooks.install(cl)
 
+        // Luma addition: "what song is this" listens through stock PlaySound's
+        // one Luma reason. Every other PlaySound stays stock.
+        SongRecognitionHooks.install(cl)
+
         Log.w(TAG, "Ironman hooks installed")
     }
 

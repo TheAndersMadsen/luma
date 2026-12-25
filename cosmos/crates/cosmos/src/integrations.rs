@@ -235,6 +235,7 @@ pub struct SearchConfig {
     pub perplexity_model: Option<String>,
     pub wolfram_app_id: Option<String>,
     pub weather_api_key: Option<String>,
+    pub audd_api_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -509,6 +510,7 @@ impl IntegrationsConfig {
         config.search.perplexity_model = value_from_environment("COSMOS_PPLX_MODEL");
         config.search.wolfram_app_id = value_from_environment("COSMOS_WOLFRAM_APP_ID");
         config.search.weather_api_key = value_from_environment("COSMOS_PIRATE_WEATHER_KEY");
+        config.search.audd_api_token = value_from_environment("COSMOS_AUDD_API_TOKEN");
         config.maps.google_maps_key = value_from_environment("COSMOS_GOOGLE_MAPS_KEY");
         config.speech.azure_key = value_from_environment("COSMOS_AZURE_SPEECH_KEY");
         config.speech.azure_region = value_from_environment("COSMOS_AZURE_SPEECH_REGION");
@@ -567,6 +569,7 @@ pub struct SearchUpdate {
     pub perplexity_model: Option<String>,
     pub wolfram_app_id: Option<String>,
     pub weather_api_key: Option<String>,
+    pub audd_api_token: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -905,6 +908,7 @@ impl IntegrationStore {
             "COSMOS_PPLX_MODEL" => config.search.perplexity_model.clone(),
             "COSMOS_WOLFRAM_APP_ID" => config.search.wolfram_app_id.clone(),
             "COSMOS_PIRATE_WEATHER_KEY" => config.search.weather_api_key.clone(),
+            "COSMOS_AUDD_API_TOKEN" => config.search.audd_api_token.clone(),
             "COSMOS_GOOGLE_MAPS_KEY" => config.maps.google_maps_key.clone(),
             "COSMOS_AZURE_SPEECH_KEY" => config.speech.azure_key.clone(),
             "COSMOS_AZURE_SPEECH_REGION" => config.speech.azure_region.clone(),
@@ -1078,6 +1082,7 @@ fn apply_update(
         update_secret(&mut config.search.perplexity_model, update.perplexity_model);
         update_secret(&mut config.search.wolfram_app_id, update.wolfram_app_id);
         update_secret(&mut config.search.weather_api_key, update.weather_api_key);
+        update_secret(&mut config.search.audd_api_token, update.audd_api_token);
     }
     if let Some(update) = update.maps {
         update_secret(&mut config.maps.google_maps_key, update.google_maps_key);
@@ -1268,6 +1273,7 @@ fn normalize(config: &mut IntegrationsConfig) {
         &mut config.search.perplexity_model,
         &mut config.search.wolfram_app_id,
         &mut config.search.weather_api_key,
+        &mut config.search.audd_api_token,
         &mut config.maps.google_maps_key,
         &mut config.speech.azure_key,
         &mut config.speech.azure_region,
@@ -1338,6 +1344,7 @@ fn validate(config: &IntegrationsConfig) -> Result<(), IntegrationError> {
         config.search.perplexity_api_key.as_deref(),
         config.search.wolfram_app_id.as_deref(),
         config.search.weather_api_key.as_deref(),
+        config.search.audd_api_token.as_deref(),
         config.maps.google_maps_key.as_deref(),
         config.speech.azure_key.as_deref(),
         config.food.open_food_facts_username.as_deref(),

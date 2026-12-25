@@ -25,6 +25,7 @@ Everything below is optional. Add it when you want the feature.
 | Nearby places, addresses, and routes | [Google Maps](google-maps.md) |
 | Current weather and forecasts | [Pirate Weather](pirate-weather.md) |
 | Calculations and factual knowledge | [Wolfram\|Alpha](wolfram-alpha.md) |
+| Naming the song playing around you | [AudD](audd.md) |
 | Food and nutrition lookups | [Open Food Facts](open-food-facts.md) |
 | Private web search included with Luma | [SearXNG](searxng.md) |
 | Hosted web-search fallback | [SerpAPI](serpapi.md) |

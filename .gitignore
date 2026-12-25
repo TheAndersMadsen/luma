@@ -46,6 +46,8 @@ node_modules/
 .next/
 target/
 build/
+.build/
+xcuserdata/
 .gradle/
 dist/
 dist-*/

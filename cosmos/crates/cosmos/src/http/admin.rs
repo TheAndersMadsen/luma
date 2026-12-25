@@ -891,7 +891,7 @@ struct DeviceWifiNetwork {
 }
 
 #[derive(Deserialize)]
-pub(super) struct SignedDeviceStatusReport {
+pub(super) struct SignedDeviceReport {
     /// Exact UTF-8 JSON bytes covered by `signature_der`.
     payload: String,
     certificate_der: String,
@@ -939,9 +939,10 @@ fn device_status_ca_der() -> Result<Vec<u8>, DemoError> {
         })
 }
 
-fn verify_device_status_report(
-    body: &SignedDeviceStatusReport,
-) -> Result<DeviceStatusSnapshot, DemoError> {
+/// The device id of the Pin whose attestation key signed `body.payload`: its
+/// certificate chains to the device-status CA and its key made the signature.
+/// The payload names its own device, which each caller compares with this.
+fn signing_device_id(body: &SignedDeviceReport) -> Result<String, DemoError> {
     let base64 = base64::engine::general_purpose::STANDARD;
     let certificate_der = base64.decode(&body.certificate_der).map_err(|_| {
         demo_error(
@@ -971,29 +972,55 @@ fn verify_device_status_report(
         Some(body.payload.as_bytes()),
         &signature_der,
     )
-    .map_err(|_| demo_error(StatusCode::UNAUTHORIZED, "Invalid device status signature."))?;
+    .map_err(|_| demo_error(StatusCode::UNAUTHORIZED, "Invalid device signature."))?;
+    crate::enrollment::attestation_certificate_device_id(&certificate_der).ok_or_else(|| {
+        demo_error(
+            StatusCode::UNAUTHORIZED,
+            "Certificate has no device identity.",
+        )
+    })
+}
 
+/// Whether a device-signed payload was made within ten minutes of now. The
+/// Pin's clock is not trusted further than that.
+fn fresh(epoch: u64) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    epoch.abs_diff(now) <= 10 * 60
+}
+
+/// The account a paired Pin belongs to.
+async fn paired_account(device_id: &str) -> Result<String, DemoError> {
+    let unavailable = || {
+        demo_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Device pairing is unavailable.",
+        )
+    };
+    crate::enrollment::pairing_store()
+        .ok_or_else(unavailable)?
+        .device_account(device_id)
+        .await
+        .map_err(|_| unavailable())?
+        .ok_or_else(|| demo_error(StatusCode::FORBIDDEN, "This device is not paired."))
+}
+
+fn verify_device_status_report(
+    body: &SignedDeviceReport,
+) -> Result<DeviceStatusSnapshot, DemoError> {
+    let certificate_device = signing_device_id(body)?;
     let mut status: DeviceStatusSnapshot = serde_json::from_str(&body.payload)
         .map_err(|_| demo_error(StatusCode::BAD_REQUEST, "Invalid device status payload."))?;
     status.device_id = status.device_id.trim().to_ascii_lowercase();
-    let certificate_device = crate::enrollment::attestation_certificate_device_id(&certificate_der)
-        .ok_or_else(|| {
-            demo_error(
-                StatusCode::UNAUTHORIZED,
-                "Certificate has no device identity.",
-            )
-        })?;
     if status.device_id != certificate_device {
         return Err(demo_error(
             StatusCode::UNAUTHORIZED,
             "Status device does not match its certificate.",
         ));
     }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    if status.reported_at_epoch.abs_diff(now) > 10 * 60 {
+    if !fresh(status.reported_at_epoch) {
         return Err(demo_error(
             StatusCode::UNAUTHORIZED,
             "Stale device status report.",
@@ -1018,25 +1045,10 @@ fn verify_device_status_report(
 
 pub(super) async fn device_status_report(
     State(state): State<HttpState>,
-    Json(body): Json<SignedDeviceStatusReport>,
+    Json(body): Json<SignedDeviceReport>,
 ) -> Result<Json<serde_json::Value>, DemoError> {
     let status = verify_device_status_report(&body)?;
-    let enrollment = crate::enrollment::pairing_store().ok_or_else(|| {
-        demo_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Device pairing is unavailable.",
-        )
-    })?;
-    let account_sub = enrollment
-        .device_account(&status.device_id)
-        .await
-        .map_err(|_| {
-            demo_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Device pairing is unavailable.",
-            )
-        })?
-        .ok_or_else(|| demo_error(StatusCode::FORBIDDEN, "This device is not paired."))?;
+    let account_sub = paired_account(&status.device_id).await?;
     let principal = AuthenticatedPrincipal::for_user(&account_sub)
         .map_err(|_| demo_error(StatusCode::FORBIDDEN, "Device account is invalid."))?;
     let bytes = serde_json::to_vec(&status)
@@ -1060,6 +1072,90 @@ pub(super) async fn device_status_report(
             )
         })?;
     Ok(Json(serde_json::json!({"ok": true})))
+}
+
+/// What the Pin signs when it uploads a recording for song recognition.
+#[derive(Deserialize)]
+struct MusicRecognitionUpload {
+    device_id: String,
+    recorded_at_epoch: u64,
+    sample_rate_hz: u32,
+    /// Headerless little-endian mono PCM16, base64.
+    pcm_b64: String,
+}
+
+use crate::backends::music_recognition::OBSERVATION_PREFIX as SONG_RECOGNITION_PREFIX;
+
+fn verify_music_recognition_upload(
+    body: &SignedDeviceReport,
+) -> Result<(String, Vec<u8>), DemoError> {
+    use crate::backends::music_recognition::{MAX_PCM_BYTES, MIN_PCM_BYTES, SAMPLE_RATE_HZ};
+
+    let certificate_device = signing_device_id(body)?;
+    let upload: MusicRecognitionUpload = serde_json::from_str(&body.payload)
+        .map_err(|_| demo_error(StatusCode::BAD_REQUEST, "Invalid recording payload."))?;
+    if upload.device_id.trim().to_ascii_lowercase() != certificate_device {
+        return Err(demo_error(
+            StatusCode::UNAUTHORIZED,
+            "Recording device does not match its certificate.",
+        ));
+    }
+    if !fresh(upload.recorded_at_epoch) {
+        return Err(demo_error(StatusCode::UNAUTHORIZED, "Stale recording."));
+    }
+    let pcm = base64::engine::general_purpose::STANDARD
+        .decode(&upload.pcm_b64)
+        .map_err(|_| demo_error(StatusCode::BAD_REQUEST, "Invalid recording encoding."))?;
+    if upload.sample_rate_hz != SAMPLE_RATE_HZ
+        || pcm.len() % 2 != 0
+        || !(MIN_PCM_BYTES..=MAX_PCM_BYTES).contains(&pcm.len())
+    {
+        return Err(demo_error(StatusCode::BAD_REQUEST, "Invalid recording."));
+    }
+    Ok((certificate_device, pcm))
+}
+
+/// The sentence the Pin hands back to the assistant as its observation.
+fn song_recognition_observation(
+    result: Result<
+        crate::backends::music_recognition::RecognizedSong,
+        crate::backends::BackendError,
+    >,
+) -> String {
+    use crate::backends::BackendError;
+    let answer = match result {
+        Ok(song) => format!("That is {} by {}.", song.title, song.artist),
+        Err(BackendError::NoResult) => "I could not recognise a song in what I heard.".to_owned(),
+        Err(BackendError::NotConfigured) => {
+            "Song recognition is not connected. Add an AudD API token in Center.".to_owned()
+        }
+        Err(BackendError::Unavailable) => {
+            "The song recognition service could not be reached.".to_owned()
+        }
+    };
+    format!("{SONG_RECOGNITION_PREFIX}{answer}")
+}
+
+/// INFERRED, a Luma addition with no stock counterpart: a paired Pin uploads
+/// the few seconds it recorded for "what song is this", signed like its status
+/// report, and gets back the observation for the assistant. The recording is
+/// passed to the recognition provider and never stored or logged.
+pub(super) async fn device_music_recognition(
+    Json(body): Json<SignedDeviceReport>,
+) -> Result<Json<serde_json::Value>, DemoError> {
+    let (device_id, pcm) = verify_music_recognition_upload(&body)?;
+    paired_account(&device_id).await?;
+    let result = crate::backends::music_recognition::identify(&pcm).await;
+    tracing::info!(
+        outcome = match &result {
+            Ok(_) => "matched",
+            Err(error) => error.label(),
+        },
+        "song recognition answered"
+    );
+    Ok(Json(serde_json::json!({
+        "observation": song_recognition_observation(result),
+    })))
 }
 
 pub(super) async fn admin_device_status(
@@ -1114,4 +1210,37 @@ pub(super) async fn admin_device_status(
     let status: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| demo_error(StatusCode::SERVICE_UNAVAILABLE, "Stored status is invalid."))?;
     Ok(Json(status))
+}
+
+#[cfg(test)]
+mod music_recognition_tests {
+    //! Ways the observation could mislead, written before the code:
+    //! 1. A provider failure reads as a recognised song or as silence.
+    //! 2. An answer lacks the prefix, so the assistant treats it as a Pin that
+    //!    does not record.
+    use super::*;
+    use crate::backends::BackendError;
+    use crate::backends::music_recognition::RecognizedSong;
+
+    #[test]
+    fn every_outcome_is_a_prefixed_sentence_that_says_what_happened() {
+        let song = RecognizedSong {
+            title: "Warriors".to_owned(),
+            artist: "Imagine Dragons".to_owned(),
+        };
+        assert_eq!(
+            song_recognition_observation(Ok(song)),
+            "Song recognition: That is Warriors by Imagine Dragons."
+        );
+        for (error, word) in [
+            (BackendError::NoResult, "could not recognise"),
+            (BackendError::NotConfigured, "not connected"),
+            (BackendError::Unavailable, "could not be reached"),
+        ] {
+            let text = song_recognition_observation(Err(error));
+            assert!(text.starts_with(SONG_RECOGNITION_PREFIX), "{text}");
+            assert!(text.contains(word), "{text}");
+            assert!(!text.contains("That is"), "{text}");
+        }
+    }
 }
