@@ -268,6 +268,12 @@ fn build_router_with_uploads_and_keys(
             // exposes only this exact path without browser Basic Auth.
             .route("/device-status/v1/report", post(device_status_report))
             .layer(DefaultBodyLimit::max(MAX_ADMIN_BODY_BYTES))
+            // Luma addition: a Pin's signed recording for song recognition.
+            // Twelve seconds of 16 kHz PCM16 is 512 KiB as base64.
+            .route(
+                "/device-music/v1/recognize",
+                post(device_music_recognition).layer(DefaultBodyLimit::max(640 * 1024)),
+            )
     } else {
         router
     };
@@ -1647,6 +1653,7 @@ mod admin_gate_tests {
         config.search.perplexity_api_key = Some("private-perplexity-key".to_owned());
         config.search.weather_api_key = Some("private-weather-key".to_owned());
         config.search.wolfram_app_id = Some("private-wolfram-id".to_owned());
+        config.search.audd_api_token = Some("private-audd-token".to_owned());
         config.maps.google_maps_key = Some("private-maps-key".to_owned());
         config.speech.azure_key = Some("private-speech-key".to_owned());
         config.speech.azure_region = Some("westeurope".to_owned());
@@ -1663,6 +1670,7 @@ mod admin_gate_tests {
             "maps",
             "weather",
             "wolfram",
+            "audd",
             "speech",
             "open_food_facts",
             "os3",

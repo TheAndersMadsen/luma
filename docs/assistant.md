@@ -287,6 +287,30 @@ assistant says which one to fix in Center instead of reporting an outage. A
 request for one of your playlists by name uses the stock `PlayMusic` playlist
 field.
 
+## Song recognition
+
+"What song is this?" and the other fixed phrasings in `assistant/intents.rs`
+(`song_recognition_request`) take the D1 lane. The stock Pin had no song
+recognition, so this is a Luma addition (INFERRED throughout).
+
+1. Cosmos answers the call with stock `PlaySound` and the reason
+   `luma.identify-song`. Stock resolves `PlaySound` by doing nothing, so it
+   serves as the listen step without a new action; Cosmos never offers it to
+   the model.
+2. The Compatibility Layer (`SongRecognitionHooks`) records six seconds from
+   the microphone, signs the recording with the Pin's device key, and uploads
+   it to `POST /device-music/v1/recognize` on the Pin's own Cosmos.
+3. Cosmos verifies the signature and pairing as it does for the status
+   report, asks [AudD](../guides/providers/audd.md), and returns one sentence.
+   The recording is not stored or logged.
+4. The Pin hands that sentence back as its observation, and Cosmos speaks it:
+   on the stock transport in the next call, on the bidirectional transport on
+   the same stream. No model step runs.
+
+Without an AudD token the answer says song recognition is not connected. A Pin
+release without the hook answers `PlaySound` the stock way, which ends the
+request without an answer.
+
 ## Navigation
 
 Navigation requests first get the Pin's current location. Then they use the

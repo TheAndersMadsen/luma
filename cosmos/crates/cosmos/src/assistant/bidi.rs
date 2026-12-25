@@ -731,10 +731,14 @@ impl BidiSession {
             // The step ceiling is the SMALLER of the per-step ceiling and what is
             // left of the run: letting a 20s step start with only 3s left would
             // overrun the budget by 17s and leave no time to speak the result.
-            let resp = if let Some(action) = deterministic_action
+            // A route the engine chose is not a model's guess at a tool name,
+            // so it may name a stock action the catalog never offers a model
+            // (`PlaySound`, the song-recognition listen step).
+            let routed_action = deterministic_action
                 .take()
-                .or_else(|| location_preflight.take())
-            {
+                .or_else(|| location_preflight.take());
+            let route_chose_tool = routed_action.is_some();
+            let resp = if let Some(action) = routed_action {
                 ChatResponse {
                     content: None,
                     thought: action.thought.to_owned(),
@@ -947,7 +951,7 @@ impl BidiSession {
             // informational events and LOOP so the model can correct itself. The
             // device must not run anything here, so neither event requires a
             // response.
-            if !tools.iter().any(|t| t.name == tc.name) {
+            if !route_chose_tool && !tools.iter().any(|t| t.name == tc.name) {
                 super::engine::trace_unoffered_tool(&tc.name);
                 let action_id = self.next_id();
                 if self
@@ -1226,6 +1230,14 @@ impl BidiSession {
                 }
                 // Thread onto the device's own turn id where it minted one.
                 parent = if obs_id.is_empty() { action_id } else { obs_id };
+                // The song-recognition listen step: speak what the Pin reported,
+                // as the legacy engine does on its next call.
+                if route_chose_tool && tc.name == "PlaySound" {
+                    let answer = super::intents::song_recognition_spoken(&obs.observation);
+                    let flow = self.finish(parent, answer).await;
+                    run.finish_recorded("device_action", &self.tools).await;
+                    return flow;
+                }
                 continue;
             }
 
@@ -2185,6 +2197,7 @@ mod tests {
             ("Translate \"I love US! Żółć\" to Polish.", "Translate"),
             ("Translate \"yes and no\" to Polish.", "Translate"),
             ("What time is it in Tokyo?", "WorldClock"),
+            ("What song is this?", "PlaySound"),
         ] {
             let request = pb::SynapseUnderstandingRequest {
                 utterance: utterance.to_owned(),

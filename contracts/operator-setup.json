@@ -1753,6 +1753,12 @@
       "home": "runtime.env"
     },
     {
+      "name": "COSMOS_AUDD_API_TOKEN",
+      "group": "provider",
+      "sensitivity": "secret",
+      "home": "runtime.env"
+    },
+    {
       "name": "COSMOS_PPLX_API_KEY",
       "group": "provider",
       "sensitivity": "secret",

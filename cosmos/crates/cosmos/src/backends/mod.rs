@@ -22,6 +22,7 @@
 //! | `COSMOS_PIRATE_WEATHER_KEY` | Pirate Weather | weather (`MODE_WEATHER`), and the assistant's daily forecast |
 //! | `COSMOS_WOLFRAM_APP_ID` | Wolfram|Alpha LLM API | `wolfram` (`MODE_WOLFRAM`) |
 //! | `COSMOS_PPLX_API_KEY` | Perplexity | `ask_online` (`MODE_PPLX_API`) |
+//! | `COSMOS_AUDD_API_TOKEN` | AudD | song recognition for "what song is this" (a Luma addition, not a stock surface) |
 //! | _(none)_ | Wikipedia | `wikipedia` (`MODE_WIKIPEDIA`) |
 //! | _(Center only)_ OS3 enabled + session cookie | Rabbit OS3 agent service | `ask_os3` |
 //! | _(Center only)_ Muse enabled + gadget pairing | Meta Muse agent service (`gadgets.muse.ai`) | `ask_muse` |
@@ -55,6 +56,7 @@ pub mod food_usda;
 pub mod muse;
 pub mod music;
 pub mod music_discovery;
+pub mod music_recognition;
 pub mod os3;
 pub mod perplexity;
 pub mod places;

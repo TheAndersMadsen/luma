@@ -519,16 +519,21 @@ test("the public edge publishes only the Pin's capture upload and strips interna
     ['X-Cosmos-Edge-Token: ""', 'X-Cosmos-Web-Projection-Token: ""', 'X-Forwarded-Client-Cert: ""'],
   );
 
-  // Cosmos is reachable publicly only for the capability-authorised upload and
-  // the certificate-signed status report. The capture read API is internal.
+  // Cosmos is reachable publicly only for the capability-authorised upload, the
+  // certificate-signed status report, and the certificate-signed recording for
+  // song recognition. The capture read API is internal.
   const routers = traefikHttpRouters(dynamic);
   const toAiBus = Object.entries(routers).filter(([, router]) => router.service === "ai-bus");
-  assert.deepEqual(toAiBus.map(([name]) => name).sort(), ["capture-upload", "device-status"]);
+  assert.deepEqual(toAiBus.map(([name]) => name).sort(), ["capture-upload", "device-music", "device-status"]);
   assert.equal(
     routers["capture-upload"].rule,
     '"Host(`@@PUBLIC_DOMAIN@@`) && Method(`PUT`) && PathRegexp(`^/capture/[A-Za-z0-9_-]+$`)"',
   );
   assert.equal(routers["device-status"].rule, '"Host(`@@PUBLIC_DOMAIN@@`) && Path(`/device-status/v1/report`)"');
+  assert.equal(
+    routers["device-music"].rule,
+    '"Host(`@@PUBLIC_DOMAIN@@`) && Method(`POST`) && Path(`/device-music/v1/recognize`)"',
+  );
   assert.doesNotMatch(dynamic, /PathPrefix\(`\/capture/u);
 
   // The Pin PUTs to exactly `<origin>/capture/<32-byte base64url capability>`.

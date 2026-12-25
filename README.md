@@ -148,6 +148,7 @@ and stay in Cosmos; they never reach the Pin.
 | Maps and places | Optional | [Google Maps](guides/providers/google-maps.md) |
 | Weather | Optional | [Pirate Weather](guides/providers/pirate-weather.md) |
 | Knowledge | Optional | [Wolfram\|Alpha](guides/providers/wolfram-alpha.md) |
+| Song recognition | Optional | [AudD](guides/providers/audd.md) |
 | Food | Optional | [Open Food Facts](guides/providers/open-food-facts.md) |
 | Music | Optional | [Spotify](guides/providers/spotify.md), [YouTube Music](guides/providers/youtube-music.md), [TIDAL](guides/providers/tidal.md) |
 | Agent | Optional | [Rabbit OS3](guides/providers/rabbit-os3.md) |

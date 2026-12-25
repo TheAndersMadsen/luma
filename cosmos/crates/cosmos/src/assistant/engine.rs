@@ -2296,6 +2296,26 @@ pub(super) fn deterministic_device_action(
     let device_context = req.device_context.as_ref()?;
     let request_locked = device_context.is_locked;
     let current_turns = device_context.turns.as_slice();
+    // INFERRED, a Luma addition: the Pin listens to the room and reports what
+    // Cosmos's recognition endpoint heard (`intents::SONG_RECOGNITION_REASON`).
+    if super::intents::song_recognition_request(utterance) {
+        if let Some(answer) = super::intents::song_recognition_answer(current_turns) {
+            if offered(catalog::RESPOND_ACTION) {
+                return Some(DeterministicDeviceAction {
+                    name: catalog::RESPOND_ACTION,
+                    input: catalog::respond_input(&answer),
+                    thought: "The Pin reported what it heard",
+                });
+            }
+        } else if !current_run_contains_action(current_turns, "PlaySound") {
+            return Some(DeterministicDeviceAction {
+                name: "PlaySound",
+                input: serde_json::json!({"Reason": super::intents::SONG_RECOGNITION_REASON})
+                    .to_string(),
+                thought: "The wearer asked which song is playing, so the Pin should listen",
+            });
+        }
+    }
     if let Some(action) = local_device_status_action(utterance) {
         let action_offered = offered(action.name);
         let action_replayed = current_run_contains_action(current_turns, action.name);

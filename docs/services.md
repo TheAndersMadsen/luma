@@ -81,6 +81,8 @@ you leave a page with an unsaved draft.
   [Google Maps guide](../guides/providers/google-maps.md) has separate Pin
   checks for geocoding and radio-based location. Pirate Weather also answers
   forecasts such as "what will the weather be tomorrow?".
+  An **AudD API token** lets the Pin answer "what song is this?"; see the
+  [AudD guide](../guides/providers/audd.md).
 - **Voice:** add the Azure Speech key, region, and voice.
 - **Food & nutrition:** you can connect and test an Open Food Facts account.
   Cosmos keeps both credentials private and sends them only in the provider's

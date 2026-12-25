@@ -1019,6 +1019,160 @@ pub(crate) fn explicit_nearby_query(utterance: &str) -> Option<String> {
     bounded_read_subject(query).then(|| query.to_owned())
 }
 
+/// The `Reason` that turns stock `PlaySound` into "listen to the room".
+///
+/// INFERRED, a Luma addition: stock has no song recognition. Stock
+/// `CentralActionHandler.resolve(PlaySoundAction)` does nothing but answer
+/// "Ai Pin played a sound because <Reason>", which makes it a carrier the
+/// stock catalog already resolves; the Compatibility Layer
+/// (`SongRecognitionHooks`) records and uploads only for this exact reason.
+/// Cosmos never offers `PlaySound` to the model, so only this route sends it.
+pub(crate) const SONG_RECOGNITION_REASON: &str = "luma.identify-song";
+
+/// Said when the Pin answered `PlaySound` the stock way, without recording.
+pub(crate) const SONG_RECOGNITION_NEEDS_PIN_UPDATE: &str =
+    "This Pin cannot listen for songs yet. Install the latest Pin release.";
+
+/// One position in a fixed phrasing: its alternatives, and whether it may be
+/// left out.
+struct Slot(&'static [&'static str], bool);
+
+fn slots_match(words: &[&str], slots: &[Slot]) -> bool {
+    let Some((Slot(alternatives, optional), rest)) = slots.split_first() else {
+        return words.is_empty();
+    };
+    if *optional && slots_match(words, rest) {
+        return true;
+    }
+    alternatives.iter().any(|alternative| {
+        let wanted = alternative.split(' ').collect::<Vec<_>>();
+        words.len() >= wanted.len()
+            && words[..wanted.len()] == wanted[..]
+            && slots_match(&words[wanted.len()..], rest)
+    })
+}
+
+/// Whether the wearer asked which song is playing around them. Exact
+/// phrasings only; anything looser belongs to the model.
+pub(super) fn song_recognition_request(utterance: &str) -> bool {
+    const D: &[&str] = &["this", "that", "the"];
+    let one = |words: &'static [&'static str]| Slot(words, false);
+    let maybe = |words: &'static [&'static str]| Slot(words, true);
+    let Some(normalized) = normalized_intent(utterance) else {
+        return false;
+    };
+    let request = normalized.strip_prefix("please ").unwrap_or(&normalized);
+    let request = request.strip_suffix(" please").unwrap_or(request);
+    let words = request.split(' ').collect::<Vec<_>>();
+    let phrasings: [&[Slot]; 11] = [
+        &[
+            one(&["shazam", "identify", "id", "recognize", "recognise"]),
+            one(D),
+            one(&["song"]),
+        ],
+        &[one(&["name"]), one(D), one(&["tune", "song"])],
+        &[one(&["what"]), maybe(&["s", "is"]), one(D), one(&["song"])],
+        &[
+            one(&["what", "which"]),
+            one(&["song", "track"]),
+            one(&["is"]),
+            one(&["this", "that", "playing"]),
+            maybe(&["right now"]),
+        ],
+        &[
+            one(&["do", "can", "could", "may", "would"]),
+            one(&["you"]),
+            one(&["know", "tell", "tell me", "identify", "figure out"]),
+            one(&["what"]),
+            maybe(D),
+            one(&["song"]),
+            one(&["is", "is playing", "playing"]),
+        ],
+        &[
+            one(&["listen to"]),
+            one(D),
+            one(&["and tell me what"]),
+            one(&["it", "this", "that", "the"]),
+            one(&["is"]),
+        ],
+        &[one(&["find out the name of"]), one(D), one(&["song"])],
+        &[
+            one(&["help me"]),
+            one(&["recognize", "recognise", "shazam"]),
+            one(D),
+            one(&["song"]),
+        ],
+        &[
+            one(&["what"]),
+            maybe(&["s", "is"]),
+            one(&["the name of"]),
+            one(D),
+            one(&["jam", "track", "song"]),
+        ],
+        &[one(&["what song am i hearing"])],
+        &[one(&["what"]), maybe(&["s", "is"]), one(&["this song"])],
+    ];
+    phrasings
+        .iter()
+        .any(|phrasing| slots_match(&words, phrasing))
+}
+
+/// What to say once the Pin has answered this run's song-recognition step, or
+/// `None` while it has not.
+///
+/// The observation is the Pin's report of what Cosmos's own recognition
+/// endpoint told it, marked by `OBSERVATION_PREFIX`. It is device data: only a
+/// short single line after that prefix is spoken. Stock `PlaySound`'s own
+/// answer, from a Pin release that does not record, has no prefix.
+pub(super) fn song_recognition_answer(turns: &[pb::SynapseChatTurn]) -> Option<String> {
+    use pb::synapse_chat_turn::Content;
+    use std::collections::HashMap;
+
+    let by_id: HashMap<&str, &pb::SynapseChatTurn> = turns
+        .iter()
+        .map(|turn| (turn.identifier.as_str(), turn))
+        .collect();
+    let mut run = Vec::new();
+    let mut cursor = turns.last();
+    for _ in 0..turns.len() {
+        let Some(turn) = cursor else { break };
+        run.push(turn);
+        if turn.parent_identifier.is_empty() {
+            break;
+        }
+        cursor = by_id.get(turn.parent_identifier.as_str()).copied();
+    }
+    let request = run.iter().find(|turn| {
+        matches!(
+            turn.content.as_ref(),
+            Some(Content::Action(action))
+                if action.action == "PlaySound"
+                    && serde_json::from_str::<serde_json::Value>(&action.input)
+                        .is_ok_and(|input| input["Reason"] == SONG_RECOGNITION_REASON)
+        )
+    })?;
+    let observation = run.iter().find_map(|turn| match turn.content.as_ref() {
+        Some(Content::Observation(observation)) if turn.parent_identifier == request.identifier => {
+            Some(observation.observation.as_str())
+        }
+        _ => None,
+    })?;
+    Some(song_recognition_spoken(observation).to_owned())
+}
+
+/// The sentence to speak for the Pin's answer to the listen step.
+pub(super) fn song_recognition_spoken(observation: &str) -> &str {
+    observation
+        .strip_prefix(crate::backends::music_recognition::OBSERVATION_PREFIX)
+        .map(str::trim)
+        .filter(|answer| {
+            !answer.is_empty()
+                && answer.chars().count() <= 300
+                && !answer.chars().any(char::is_control)
+        })
+        .unwrap_or(SONG_RECOGNITION_NEEDS_PIN_UPDATE)
+}
+
 pub(crate) const FUTURE_WEATHER_UNAVAILABLE: &str =
     "Future weather forecasts are not available yet.";
 
@@ -1687,5 +1841,187 @@ mod playback_intent_tests {
             explicit_music_transport_action("What happens if I say 'pause the music'?"),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod song_recognition_tests {
+    //! Ways this route could fail, written before the code:
+    //! 1. A playback or queue request ("play this song", "what song is next")
+    //!    makes the Pin record the room.
+    //! 2. A plain way of asking is missed and reaches the model, which cannot
+    //!    listen.
+    //! 3. Stock `PlaySound`'s own answer, from a Pin that did not record, is
+    //!    spoken as if it were a result.
+    //! 4. An observation from an earlier run, or one answering a different
+    //!    action, is spoken as this run's result.
+    //! 5. An overlong or multi-line observation is read out.
+    use super::*;
+    use pb::synapse_chat_turn::Content;
+
+    fn turn(id: &str, parent: &str, content: Content) -> pb::SynapseChatTurn {
+        pb::SynapseChatTurn {
+            identifier: id.to_owned(),
+            parent_identifier: parent.to_owned(),
+            content: Some(content),
+            ..Default::default()
+        }
+    }
+
+    fn listen(id: &str, parent: &str, reason: &str) -> pb::SynapseChatTurn {
+        turn(
+            id,
+            parent,
+            Content::Action(pb::SynapseActionContent {
+                action: "PlaySound".to_owned(),
+                input: serde_json::json!({"Reason": reason}).to_string(),
+                ..Default::default()
+            }),
+        )
+    }
+
+    fn heard(id: &str, parent: &str, text: &str) -> pb::SynapseChatTurn {
+        turn(
+            id,
+            parent,
+            Content::Observation(pb::SynapseObservationContent {
+                observation: text.to_owned(),
+                action_name: "PlaySound".to_owned(),
+                ..Default::default()
+            }),
+        )
+    }
+
+    /// The Pin's half pins the same two strings (`SongRecognitionHooksTest`).
+    #[test]
+    fn the_wire_matches_the_pin() {
+        assert_eq!(SONG_RECOGNITION_REASON, "luma.identify-song");
+        assert_eq!(
+            crate::backends::music_recognition::OBSERVATION_PREFIX,
+            "Song recognition: "
+        );
+    }
+
+    #[test]
+    fn ways_of_asking_which_song_is_playing_are_recognised() {
+        for utterance in [
+            "What song is this?",
+            "What's this song?",
+            "What is that song?",
+            "What song is playing?",
+            "Which song is this",
+            "What track is playing right now?",
+            "Shazam this song.",
+            "Identify that song",
+            "Name that tune.",
+            "Can you tell me what song is playing?",
+            "Do you know what this song is?",
+            "Listen to this and tell me what it is.",
+            "Find out the name of this song",
+            "Help me shazam this song",
+            "What's the name of this track?",
+            "What song am I hearing?",
+            "Please id this song",
+        ] {
+            assert!(song_recognition_request(utterance), "{utterance:?}");
+        }
+    }
+
+    #[test]
+    fn playback_queue_and_other_requests_do_not_record() {
+        for utterance in [
+            "Play this song.",
+            "What song is next?",
+            "What song was that by Drake",
+            "Save this song.",
+            "What is this?",
+            "What song should I listen to?",
+            "Tell me about this song",
+            "",
+        ] {
+            assert!(!song_recognition_request(utterance), "{utterance:?}");
+        }
+    }
+
+    #[test]
+    fn the_answer_is_the_prefixed_observation_of_this_runs_listen_step() {
+        let turns = [
+            listen("a1", "u1", SONG_RECOGNITION_REASON),
+            heard(
+                "o1",
+                "a1",
+                "Song recognition: That is Warriors by Imagine Dragons.",
+            ),
+        ];
+        assert_eq!(
+            song_recognition_answer(&turns).as_deref(),
+            Some("That is Warriors by Imagine Dragons.")
+        );
+        // Not answered yet.
+        assert_eq!(song_recognition_answer(&turns[..1]), None);
+    }
+
+    #[test]
+    fn a_pin_that_answered_the_stock_way_is_told_to_update() {
+        let turns = [
+            listen("a1", "u1", SONG_RECOGNITION_REASON),
+            heard(
+                "o1",
+                "a1",
+                "Ai Pin played a sound because luma.identify-song",
+            ),
+        ];
+        assert_eq!(
+            song_recognition_answer(&turns).as_deref(),
+            Some(SONG_RECOGNITION_NEEDS_PIN_UPDATE)
+        );
+    }
+
+    #[test]
+    fn an_unreadable_observation_is_not_spoken() {
+        for text in [
+            format!("Song recognition: {}", "x".repeat(301)),
+            "Song recognition: one\ntwo".to_owned(),
+            "Song recognition: ".to_owned(),
+        ] {
+            let turns = [
+                listen("a1", "u1", SONG_RECOGNITION_REASON),
+                heard("o1", "a1", &text),
+            ];
+            assert_eq!(
+                song_recognition_answer(&turns).as_deref(),
+                Some(SONG_RECOGNITION_NEEDS_PIN_UPDATE),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_runs_or_another_actions_observation_is_not_this_runs_answer() {
+        // An earlier run's result, then a new request that has not listened.
+        let earlier = [
+            listen("a1", "u1", SONG_RECOGNITION_REASON),
+            heard(
+                "o1",
+                "a1",
+                "Song recognition: That is Warriors by Imagine Dragons.",
+            ),
+            turn(
+                "u2",
+                "",
+                Content::UserRequest(pb::SynapseUserRequestContent::default()),
+            ),
+        ];
+        assert_eq!(song_recognition_answer(&earlier), None);
+        // A system sound the Pin reported itself is not the listen step.
+        let other = [
+            listen("a1", "u1", "volume changed"),
+            heard(
+                "o1",
+                "a1",
+                "Song recognition: That is Warriors by Imagine Dragons.",
+            ),
+        ];
+        assert_eq!(song_recognition_answer(&other), None);
     }
 }

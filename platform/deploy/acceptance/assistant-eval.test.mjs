@@ -1508,6 +1508,7 @@ test("the production matrix covers reasoning, retrieval, ambiguity, compound wor
     "pin-phone-number",
     "pin-serial-number",
     "pin-current-location",
+    "pin-song-recognition",
     "pin-nutrition-apple",
     "pin-nutrition-eggs",
     "pin-world-clock-tokyo",

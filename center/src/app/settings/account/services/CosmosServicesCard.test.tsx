@@ -113,6 +113,7 @@ function integrationsView(
       perplexity_model: null,
       wolfram_configured: false,
       weather_configured: false,
+      audd_configured: false,
     },
     maps: { configured: false },
     speech: { configured: false, azure_key_configured: false, azure_region: null, azure_voice: "en-US-AvaMultilingualNeural" },

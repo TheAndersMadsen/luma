@@ -36,6 +36,7 @@ test("Services configures and tests Cosmos providers without placing credentials
     "maps",
     "weather",
     "wolfram",
+    "audd",
     "speech",
     "os3",
   ]) assert.match(card, new RegExp(`"${target}"`));
